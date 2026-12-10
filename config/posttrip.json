@@ -1,0 +1,58 @@
+[
+  {
+    "id": "inside",
+    "title": "Inside the bus",
+    "items": [
+      { "id": "in-alarm", "label": "Child reminder alarm turned off at the back of the bus" },
+      { "id": "in-items", "label": "Seats and floor checked for items left behind" },
+      { "id": "in-seats", "label": "Seats and cushions: no new damage or vandalism" },
+      { "id": "in-exits", "label": "Emergency exits closed and latched" },
+      { "id": "in-windows", "label": "Windows closed" },
+      { "id": "in-clean", "label": "Floor and aisle clear, trash removed" }
+    ]
+  },
+  {
+    "id": "run",
+    "title": "During the run",
+    "items": [
+      { "id": "rn-brakes", "label": "Brakes worked normally" },
+      { "id": "rn-steering", "label": "Steering worked normally" },
+      { "id": "rn-warning", "label": "Amber and red warning lights worked" },
+      { "id": "rn-arms", "label": "Stop arm and crossing arm worked" },
+      { "id": "rn-door", "label": "Entrance door worked" },
+      { "id": "rn-radio", "label": "Two-way radio worked" },
+      { "id": "rn-dash", "label": "No new warning lights on the dash" }
+    ]
+  },
+  {
+    "id": "outside",
+    "title": "Walk-around",
+    "items": [
+      { "id": "ex-body", "label": "No new body damage" },
+      { "id": "ex-tires", "label": "Tires: no flats, cuts or bulges" },
+      { "id": "ex-lights", "label": "Lights and reflectors intact" },
+      { "id": "ex-leaks", "label": "No leaks under the bus" }
+    ]
+  },
+  {
+    "id": "lift",
+    "title": "Wheelchair lift",
+    "optional": true,
+    "hint": "No lift on this bus? Tap N/A for this section.",
+    "items": [
+      { "id": "lf-stowed", "label": "Lift stowed and lift door closed" },
+      { "id": "lf-straps", "label": "Tie-downs and belts put away" }
+    ]
+  },
+  {
+    "id": "park",
+    "title": "Parking the bus",
+    "items": [
+      { "id": "pk-spot", "label": "Parked in the assigned spot" },
+      { "id": "pk-brake", "label": "Parking brake set" },
+      { "id": "pk-engine", "label": "Engine off, master switch off" },
+      { "id": "pk-doors", "label": "Doors closed" },
+      { "id": "pk-keys", "label": "Keys turned in" }
+    ]
+  }
+]

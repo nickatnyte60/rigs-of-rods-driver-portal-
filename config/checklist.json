@@ -1,0 +1,118 @@
+[
+  {
+    "id": "engine",
+    "title": "Engine compartment",
+    "items": [
+      { "id": "eng-oil", "label": "Oil level" },
+      { "id": "eng-coolant", "label": "Coolant level" },
+      { "id": "eng-ps", "label": "Power steering fluid" },
+      { "id": "eng-belts", "label": "Belts and hoses" },
+      { "id": "eng-leaks", "label": "No leaks (oil, coolant, fuel)" },
+      { "id": "eng-wiring", "label": "Wiring secure, no damage" }
+    ]
+  },
+  {
+    "id": "cab",
+    "title": "Driver's area",
+    "items": [
+      { "id": "cab-gauges", "label": "Gauges and warning lights" },
+      { "id": "cab-horn", "label": "Horn" },
+      { "id": "cab-wipers", "label": "Wipers and washer fluid" },
+      { "id": "cab-heater", "label": "Heater and defroster" },
+      { "id": "cab-mirrors", "label": "Side mirrors and windshield" },
+      { "id": "cab-crossview", "label": "Crossview mirrors (see the front of the bus)" },
+      { "id": "cab-seatbelt", "label": "Driver seat belt" },
+      { "id": "cab-steering", "label": "Steering play" },
+      { "id": "cab-radio", "label": "Two-way radio" }
+    ]
+  },
+  {
+    "id": "safety",
+    "title": "Safety equipment",
+    "items": [
+      { "id": "sf-extinguisher", "label": "Fire extinguisher charged and secured" },
+      { "id": "sf-firstaid", "label": "First aid kit" },
+      { "id": "sf-bodyfluid", "label": "Body fluid cleanup kit" },
+      { "id": "sf-triangles", "label": "Reflective triangles" },
+      { "id": "sf-cutter", "label": "Seat belt cutter" }
+    ]
+  },
+  {
+    "id": "lights",
+    "title": "Lights and warning signals",
+    "items": [
+      { "id": "lt-head", "label": "Headlights (high and low)" },
+      { "id": "lt-turn", "label": "Turn signals and 4-way flashers" },
+      { "id": "lt-brake", "label": "Brake lights" },
+      { "id": "lt-marker", "label": "Clearance and marker lights" },
+      { "id": "lt-warning", "label": "Amber and red warning lights (8-way)" },
+      { "id": "lt-strobe", "label": "Roof strobe light" }
+    ]
+  },
+  {
+    "id": "arms",
+    "title": "Stop arm and crossing arm",
+    "items": [
+      { "id": "arm-stop", "label": "Stop arm extends and its lights flash" },
+      { "id": "arm-crossing", "label": "Crossing arm extends fully" },
+      { "id": "arm-door", "label": "Red lights and arms come on when the door opens" }
+    ]
+  },
+  {
+    "id": "passenger",
+    "title": "Passenger area",
+    "items": [
+      { "id": "ps-door", "label": "Entrance door opens and closes" },
+      { "id": "ps-handrail", "label": "Handrail secure, no snag points" },
+      { "id": "ps-steps", "label": "Steps and step light" },
+      { "id": "ps-seats", "label": "Seats and cushions secure" },
+      { "id": "ps-exits", "label": "Emergency exits open and buzzers sound" },
+      { "id": "ps-floor", "label": "Floor and aisle clear" },
+      { "id": "ps-lights", "label": "Interior lights" }
+    ]
+  },
+  {
+    "id": "lift",
+    "title": "Wheelchair lift",
+    "optional": true,
+    "hint": "No lift on this bus? Tap N/A for this section.",
+    "items": [
+      { "id": "lf-operates", "label": "Lift raises, lowers and stows" },
+      { "id": "lf-interlock", "label": "Interlock: bus won't move with the lift out" },
+      { "id": "lf-securement", "label": "Wheelchair tie-downs and belts" }
+    ]
+  },
+  {
+    "id": "tires",
+    "title": "Tires and wheels",
+    "items": [
+      { "id": "tr-tread", "label": "Tread depth (4/32 in. front, 2/32 in. rear)" },
+      { "id": "tr-condition", "label": "Inflation and condition (no cuts or bulges)" },
+      { "id": "tr-lugs", "label": "Lug nuts tight, no rust trails" },
+      { "id": "tr-rims", "label": "Rims and hub seals" }
+    ]
+  },
+  {
+    "id": "brakes",
+    "title": "Brakes and air system",
+    "items": [
+      { "id": "br-buildup", "label": "Air pressure build-up (85-100 psi)" },
+      { "id": "br-leak", "label": "Air leak test" },
+      { "id": "br-lowair", "label": "Low-air warning" },
+      { "id": "br-park", "label": "Parking brake holds" },
+      { "id": "br-service", "label": "Service brake test" },
+      { "id": "br-slack", "label": "Slack adjusters, chambers and lines" }
+    ]
+  },
+  {
+    "id": "body",
+    "title": "Body and frame",
+    "items": [
+      { "id": "bd-frame", "label": "Frame and suspension" },
+      { "id": "bd-exhaust", "label": "Exhaust system" },
+      { "id": "bd-body", "label": "Body panels and windows (no cracks)" },
+      { "id": "bd-flaps", "label": "Mud flaps" },
+      { "id": "bd-reflect", "label": "Reflective tape and lettering" }
+    ]
+  }
+]

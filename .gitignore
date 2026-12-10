@@ -1,0 +1,7 @@
+# Live data: users, routes, inspections. Never commit.
+data/
+backups/
+*.bak
+# Build output
+DriverPortal.zip
+*.log

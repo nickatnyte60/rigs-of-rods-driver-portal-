@@ -1,0 +1,27 @@
+<#
+  Zips the portal for copying to a server: DriverPortal.zip in the portal folder.
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File deploy\make-package.ps1 [-IncludeData] [-Out path]
+
+  Without -IncludeData the server starts fresh (use -Empty when installing, or it creates the
+  demo data). With -IncludeData your current people, routes, students, buses and inspections go
+  with it. Stop the portal first so nothing is half-written.
+  Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts as ANSI.
+#>
+param(
+    [switch]$IncludeData,
+    [string]$Out
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+if (-not $Out) { $Out = Join-Path $root 'DriverPortal.zip' }
+
+$items = @('public', 'config', 'tools', 'deploy', 'server.ps1', 'lib.ps1', 'seed.ps1', 'add-driver.ps1', 'start.cmd', 'README.md')
+if ($IncludeData) { $items += 'data' }
+$paths = foreach ($i in $items) {
+    $p = Join-Path $root $i
+    if (Test-Path -LiteralPath $p) { $p } else { Write-Host "Skipping $i (not found)" -ForegroundColor Yellow }
+}
+Compress-Archive -Path $paths -DestinationPath $Out -Force
+$size = (Get-Item -LiteralPath $Out).Length / 1MB
+Write-Host ("Wrote {0} ({1:N1} MB){2}" -f $Out, $size, $(if ($IncludeData) { ', with your data' } else { ', without data' }))
