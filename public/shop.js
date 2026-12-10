@@ -87,6 +87,17 @@ async function setBusStatus(bus, inService) {
   return true;
 }
 
+// Deleting a bus takes it out of the fleet. The server refuses while a route or a run from today on uses it,
+// and says which, so the shop can ask dispatch to move them.
+async function deleteShopBus(bus, openOrders) {
+  const ask = `Delete ${bus} from the fleet?\n\nIt comes off this page and dispatch's bus roster. Its past runs and inspections are kept`
+    + (openOrders ? `, and its ${plural(openOrders, 'open work order')} ${openOrders === 1 ? 'stays' : 'stay'} on Work orders.` : '.');
+  if (!confirm(ask)) return false;
+  await api('/shop/buses', { method: 'DELETE', body: { bus } });
+  state.flash = `${bus} deleted. To bring it back, use Add bus with the same number.`;
+  return true;
+}
+
 /* ---------------------------------------------------------------- work orders */
 
 function orderCard(o) {
@@ -441,6 +452,7 @@ async function viewShopBuses() {
                       <div class="row-actions">
                         <button type="button" class="btn btn-small" data-new="${b.bus}">${I.plus}Work order</button>
                         <button type="button" class="btn btn-small ${b.inService ? 'btn-danger' : ''}" data-service="${b.bus}" data-in="${b.inService ? '1' : ''}">${b.inService ? 'Take out of service' : 'Return to service'}</button>
+                        <button type="button" class="btn btn-small btn-ghost" data-delete="${b.bus}" data-orders-open="${b.openOrders || 0}" aria-label="Delete ${b.bus}">Delete</button>
                       </div>
                     </td>
                   </tr>`;
@@ -459,6 +471,10 @@ async function viewShopBuses() {
         const svc = e.target.closest('[data-service]');
         if (svc) {
           try { if (await setBusStatus(svc.dataset.service, !svc.dataset.in)) render(); } catch (ex) { if (!(ex instanceof AuthError)) alert(ex.message); }
+        }
+        const del = e.target.closest('[data-delete]');
+        if (del) {
+          try { if (await deleteShopBus(del.dataset.delete, Number(del.dataset.ordersOpen))) render(); } catch (ex) { if (!(ex instanceof AuthError)) alert(ex.message); }
         }
       });
     },
