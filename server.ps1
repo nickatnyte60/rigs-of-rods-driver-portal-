@@ -2397,7 +2397,7 @@ function Send-Static($Req, $Res) {
     if ($rel -eq '') { $rel = 'index.html' }
     $full = $null
     try { $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($PublicDir, $rel)) } catch { $full = $null }
-    $inside = $full -and $full.StartsWith($PublicDir + '\', [StringComparison]::OrdinalIgnoreCase)
+    $inside = $full -and $full.StartsWith($PublicDir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
     if (-not $inside -or -not [System.IO.File]::Exists($full)) {
         Send-Bytes $Res 404 'text/plain; charset=utf-8' ($Utf8NoBom.GetBytes('Not found'))
         return
