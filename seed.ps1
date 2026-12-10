@@ -415,8 +415,91 @@ $schoolBuses = [ordered]@{
     rev = 1; updatedAt = Get-SeedStamp 5 '15:10'; updatedBy = 'Kim Lee'
 }
 
+# ---------- the driver handbook ----------
+# Starter text, so the Handbook page isn't empty in the demo. The first section says so, because
+# dispatch is meant to replace all of it with the garage's own rules.
+# (No file is the same as an empty handbook, so -Empty doesn't write one.)
+$handbook = [ordered]@{
+    sections = @(
+        [ordered]@{ id = 'HB-A1B2C3'; title = 'About this handbook'
+            body = @'
+This is starter text that came with the portal's demo data. It is not your garage's policy.
+
+Dispatch can change every section on this page: open People, then Driver handbook. Write your own rules, phone numbers and forms here, and delete anything you don't use.
+
+When you change the handbook, drivers are asked to read it again.
+'@ },
+        [ordered]@{ id = 'HB-B2C3D4'; title = 'Who to call'
+            body = @'
+- Dispatch, 5:00 AM to 5:00 PM: (207) 555-0100
+- Dispatch after hours: (207) 555-0101
+- Garage and shop: (207) 555-0120
+- Emergencies: 911 first, then dispatch
+
+Call dispatch, not the school, when you are running late. They tell the school.
+'@ },
+        [ordered]@{ id = 'HB-C3D4E5'; title = 'Calling in sick or late'
+            body = @'
+Call dispatch as early as you can, and no later than 4:30 AM for a morning run. Leave a message if nobody picks up: say your name, your route and whether you expect to be in for the afternoon.
+
+Don't text a mechanic or another driver and expect it to be passed on. Dispatch has to hear it from you so they can find a sub.
+'@ },
+        [ordered]@{ id = 'HB-D4E5F6'; title = 'Before you pull out'
+            body = @'
+1. Do your pre-trip on the Pre-trip page and sign it. It is the record that the bus was checked.
+2. Write a note on anything you mark as a defect. The shop sees it as a work order right away.
+3. If anything makes the bus unsafe, answer "not safe". That takes the bus out of service and tells the shop and dispatch.
+4. Check the Home page for notes about your route for the day: a spare bus, a sub, a changed stop.
+'@ },
+        [ordered]@{ id = 'HB-E5F6A7'; title = 'Students on the bus'
+            body = @'
+- Stay in your seat while the bus is moving, and keep the aisle clear.
+- Nothing out of the windows, no eating, no fighting, no language you wouldn't use in a classroom.
+- Students get on and off at their own stop only. A change needs a note from a guardian and dispatch's OK.
+- Mark riders on and off on the Roster page. It is how we answer a parent who calls.
+
+Write up anything serious while it is fresh and hand it to dispatch the same day.
+'@ },
+        [ordered]@{ id = 'HB-F6A7B8'; title = 'Railroad crossings'
+            body = @'
+Stop at every crossing, whether or not it has lights or gates.
+
+1. Stop between 15 and 50 feet from the nearest rail.
+2. Turn off anything noisy, open the service door and the driver's window, look and listen both ways.
+3. Close the door and cross in a gear that gets you over without shifting.
+4. Never stop on the tracks, and never start across unless you can clear the far rail.
+
+If the bus stalls on the tracks, get everyone off and well away from the crossing first, then call 911 and dispatch.
+'@ },
+        [ordered]@{ id = 'HB-A7B8C9'; title = 'Breakdowns and accidents'
+            body = @'
+1. Pull over where it is safe, set the brake, put the hazards on and protect the scene.
+2. Call dispatch. For an accident, or anyone hurt, call 911 first.
+3. Keep the students on the bus unless it is unsafe to stay on it.
+4. Don't discuss blame with anyone at the scene. Write down what happened as soon as you can.
+
+Dispatch sends a spare bus and tells the schools.
+'@ },
+        [ordered]@{ id = 'HB-B8C9DA'; title = 'Snow days and early release'
+            body = @'
+Listen for the call by 5:00 AM. Dispatch also rings drivers whose runs change.
+
+On a two-hour delay every run starts two hours later and the afternoon runs stay as they are. On an early release, dispatch tells you the new afternoon times the night before when they can.
+
+Drive to the conditions. If a road is too bad to be on, turn around and call dispatch rather than risk it.
+'@ }
+    )
+    rev = 1; updatedAt = Get-SeedStamp 5 '14:20'; updatedBy = 'Kim Lee'
+}
+# Tom has read it; Maria hasn't, so the demo shows both sides.
+$handbookRead = @(
+    [ordered]@{ username = 'tcole'; rev = 1; at = Get-SeedStamp 4 '06:05' }
+)
+
 Write-JsonFile (Join-Path $DataDir 'users.json') $users
 Write-JsonFile (Join-Path $DataDir 'schoolbuses.json') $schoolBuses
+Write-JsonFile (Join-Path $DataDir 'handbook.json') $handbook
+Write-JsonFile (Join-Path $DataDir 'handbook-read.json') $handbookRead
 Write-JsonFile (Join-Path $DataDir 'trips.json') $trips
 Write-JsonFile (Join-Path $DataDir 'students.json') $students
 Write-JsonFile (Join-Path $DataDir 'ridermarks.json') $riderMarks

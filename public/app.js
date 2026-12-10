@@ -68,6 +68,7 @@ const I = {
   calendar: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   box: icon('<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>'),
   user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  book: icon('<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H19v16H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v4H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7h7M8 10.5h7"/>'),
 };
 
 /* ---------------------------------------------------------------- formatting */
@@ -332,8 +333,9 @@ const DRIVER_TABS = [
   ['#/trips', 'trips', 'trip', 'Trips'],
   ['#/roster', 'roster', 'list', 'Roster'],
   ['#/map', 'map', 'map', 'Map'],
-  ['#/pretrip', 'pretrip', 'clipboard', 'Pre-trip'],
-  ['#/posttrip', 'posttrip', 'flag', 'Post-trip'],
+  ['#/pretrip', 'pretrip', 'clipboard', 'Pre-trip', '', 'Pre'],
+  ['#/posttrip', 'posttrip', 'flag', 'Post-trip', '', 'Post'],
+  ['#/handbook', 'handbook', 'book', 'Handbook', '', 'Book'],   // "Book" on a phone, where eight tabs are tight
 ];
 const ADMIN_TABS = [
   ['#/admin', 'a-home', 'home', 'Overview'],
@@ -363,7 +365,9 @@ function ensureShell(tab) {
       <header class="topbar">
         <a class="brand" href="${tabs[0][0]}">${I.bus}<span>Driver Portal</span>${ROLE_TAG[role] ? html`<span class="brand-tag">${ROLE_TAG[role]}</span>` : ''}</a>
         <nav class="tabs" aria-label="Main" data-count="${tabs.length}">
-          ${tabs.map(([href, key, ic, label, also]) => html`<a href="${href}" data-tab="${key}" data-also="${also || ''}">${I[ic]}<span>${label}</span></a>`)}
+          ${tabs.map(([href, key, ic, label, also, short]) => html`<a href="${href}" data-tab="${key}" data-also="${also || ''}">${I[ic]}<span>${short
+            ? html`<span class="tab-long">${label}</span><span class="tab-short">${short}</span>`
+            : label}</span></a>`)}
         </nav>
         <div class="who">
           <span class="who-name">${state.user.name}</span>
@@ -626,8 +630,8 @@ function busOutCards(buses, fleet) {
 }
 
 async function viewHome() {
-  const [routes, pretrips, posttrips, fleet, cal, bid, trips] = await Promise.all([
-    api('/routes'), api('/pretrips'), api('/posttrips'), api('/fleet'), api('/calendar'), api('/bid'), api('/trips'),
+  const [routes, pretrips, posttrips, fleet, cal, bid, trips, book] = await Promise.all([
+    api('/routes'), api('/pretrips'), api('/posttrips'), api('/fleet'), api('/calendar'), api('/bid'), api('/trips'), api('/handbook'),
   ]);
   const todays = routes.filter((r) => r.date === state.today);
   const next = routes.find((r) => r.date > state.today);
@@ -651,6 +655,7 @@ async function viewHome() {
       ${pt ? posttripStatusCard(todays, done) : ''}
       ${bidCard(bid)}
       ${tripHomeCards(trips)}
+      ${handbookHomeCard(book)}
       <h2 class="section-title">Today’s ${todays.length === 1 ? 'route' : 'routes'}</h2>
       ${todays.length
         ? html`<div class="list">${todays.map(routeCard)}</div>`

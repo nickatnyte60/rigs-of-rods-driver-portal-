@@ -112,6 +112,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .btn-signout:hover { background: rgba(255, 255, 255, .08); }
 
 .brand, .tabs a, .btn-signout, .who-name { white-space: nowrap; }
+.tab-short { display: none; }   /* a shorter label for the phone bar when it holds seven or eight tabs */
 @media (max-width: 1100px) { .who-name { display: none; } }
 @media (min-width: 721px) and (max-width: 960px) {
   .tabs { margin-left: .5rem; }
@@ -763,6 +764,9 @@ input[type=date], input[type=time], input[type=number] {
   .tabs[data-count="7"], .tabs[data-count="8"] { padding-left: .2rem; padding-right: .2rem; }
   .tabs[data-count="7"] a, .tabs[data-count="8"] a { font-size: .6rem; }
   .tabs[data-count="7"] a span, .tabs[data-count="8"] a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* eight tabs: the longest label goes short so none of them is cut off */
+  .tabs[data-count="7"] [data-tab="handbook"] .tab-long, .tabs[data-count="8"] [data-tab="handbook"] .tab-long { display: none; }
+  .tabs[data-count="7"] [data-tab="handbook"] .tab-short, .tabs[data-count="8"] [data-tab="handbook"] .tab-short { display: inline; }
   .tabs[data-count="8"] a .icon { width: 1.35em; height: 1.35em; }
   .status-seg { flex-wrap: wrap; }
   .status-seg button { flex: 1 1 45%; }
@@ -1153,6 +1157,56 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 .board-except input { width: 100%; min-height: 32px; padding: 0 .45rem; border: 1px solid var(--grid); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: .9rem; }
 .board-edit tfoot td { font-weight: 400; }
 
+@media (max-width: 360px) {
+  /* the narrowest phones: these two labels go short as well */
+  .tabs[data-count="8"] .tab-long { display: none; }
+  .tabs[data-count="8"] .tab-short { display: inline; }
+}
+
+/* ---------- driver handbook ---------- */
+
+.hb-find { flex: 1 1 16rem; margin: 0; min-width: 0; }
+.hb-find input { width: 100%; }
+.hb-contents { padding: .9rem 1.1rem; }
+.hb-contents h2 { margin: 0 0 .4rem; font-size: .8rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.hb-contents ol { margin: 0; padding-left: 1.2rem; display: grid; gap: .25rem; }
+.hb-contents li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.hb-contents .link-btn { text-align: left; }
+
+.hb-section { padding: 1.1rem 1.25rem; scroll-margin-top: calc(var(--topbar-h) + .75rem); }
+.hb-section:focus { outline: none; }
+.hb-section:focus-visible { outline: 3px solid color-mix(in srgb, var(--focus) 40%, transparent); }
+.hb-section > h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.hb-body { color: var(--ink-2); line-height: 1.6; }
+.hb-body > :first-child { margin-top: 0; }
+.hb-body > :last-child { margin-bottom: 0; }
+.hb-body p { margin: 0 0 .7rem; }
+.hb-body ul, .hb-body ol { margin: 0 0 .7rem; padding-left: 1.3rem; display: grid; gap: .3rem; }
+.hb-body a { font-weight: 600; }
+
+/* the editor */
+.hb-hint { margin: 0 0 .6rem; }
+.hb-edit { padding: 1rem 1.1rem; }
+.hb-edit-head { display: flex; align-items: flex-start; gap: .75rem; margin-bottom: .6rem; }
+.hb-edit-head .field { flex: 1 1 auto; margin: 0; min-width: 0; }
+.hb-edit-head .row-actions { flex: none; flex-direction: row; align-items: center; }
+.hb-edit .hb-title { width: 100%; font-weight: 700; font-size: 1.05rem; }
+.hb-edit .field + .field { margin-bottom: 0; }
+.hb-edit textarea { width: 100%; font-size: .95rem; line-height: 1.55; }
+.hb-foot { margin-top: .75rem; }
+.hb-status { color: var(--muted); font-size: .9rem; }
+.hb-status.is-bad { color: var(--bad); font-weight: 600; }
+.hb-readers { padding: .85rem 1.1rem; }
+.hb-readers > summary { cursor: pointer; font-weight: 700; }
+.hb-reader-list { list-style: none; margin: .6rem 0 .4rem; padding: 0; display: grid; gap: .35rem; }
+.hb-reader-list li { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.hb-reader-list li > span:first-child { min-width: 11rem; font-weight: 600; }
+
+@media (max-width: 640px) {
+  .hb-edit-head { flex-wrap: wrap; }
+  .hb-edit-head .row-actions { margin-left: auto; }
+}
+
 /* ---------- print (pre-trip record, buses by school) ---------- */
 
 @media print {
@@ -1165,4 +1219,7 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .board-wrap { overflow: visible; border-color: #999; }
   .board th, .board td { border-color: #999; min-width: 0; }
   .board td.is-mine, .board td.is-mine-out { background: none; color: inherit; }
+  .hb-contents, .hb-find, .hb-readers, .hb-status, .hb-hint, .hb-readbar { display: none !important; }
+  .hb-section { padding: 0 0 .6rem; border: 0; }
+  .hb-body a { color: inherit; text-decoration: none; }
 }

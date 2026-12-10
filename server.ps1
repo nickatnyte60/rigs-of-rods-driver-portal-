@@ -72,6 +72,12 @@ $SchoolBusesFile = Join-Path $DataDir 'schoolbuses.json'
 $MaxBoardSchools = 20
 $MaxBoardCells   = 100       # buses in one school's column
 
+# The driver handbook: what dispatch writes and drivers read (see "driver handbook" below).
+$HandbookFile     = Join-Path $DataDir 'handbook.json'
+$HandbookReadFile = Join-Path $DataDir 'handbook-read.json'
+$MaxHandbookSections = 30
+$MaxHandbookBody     = 5000  # characters in one section
+
 $SessionHours    = 12        # one shift
 $MaxFailedLogins = 5
 $LockoutMinutes  = 5
@@ -1700,6 +1706,112 @@ function Save-SchoolBoard($Body, $Admin) {
     return Get-SchoolBoard
 }
 
+# ---------------------------------------------------------------- driver handbook
+
+# The garage's handbook: the rules, phone numbers and what-to-do-if that drivers look up on the
+# Handbook page. Dispatch writes it; everyone else reads it.
+#
+# handbook.json: { sections: [{ id, title, body }], rev, updatedAt, updatedBy }
+#   The whole handbook is saved at once, so the sections keep their order, and rev goes up by
+#   one on every save: a page that saves an older rev is turned down instead of overwriting
+#   someone else's work. A body is plain text, as typed - a blank line starts a paragraph and a
+#   line starting with "-" is a bullet.
+# handbook-read.json: [{ username, rev, at }] - one record per person: when they last said they
+#   had read the handbook, and which rev that was. Dispatch sees who has read the one that's up.
+
+function Get-Handbook {
+    $book = [ordered]@{ sections = @(); rev = 0; updatedAt = ''; updatedBy = '' }
+    if (-not (Test-Path -LiteralPath $HandbookFile)) { return $book }
+    $text = [System.IO.File]::ReadAllText($HandbookFile)
+    if ([string]::IsNullOrWhiteSpace($text)) { return $book }
+    $h = ConvertFrom-Json $text
+    $book.sections = @(foreach ($s in (ConvertTo-List $h.sections)) {
+        if ($null -eq $s) { continue }
+        [ordered]@{ id = [string]$s.id; title = [string]$s.title; body = [string]$s.body }
+    })
+    $book.rev = [int](ConvertTo-Number $h.rev)
+    $book.updatedAt = [string]$h.updatedAt
+    $book.updatedBy = [string]$h.updatedBy
+    return $book
+}
+
+# Saves the whole handbook: { sections: [{ id, title, body }], rev }. rev is the handbook's rev
+# when the page loaded it (or last saved it). Sections keep the order they arrive in.
+function Save-Handbook($Body, $Admin) {
+    $old = Get-Handbook
+    if ($null -ne $Body.rev -and [int](ConvertTo-Number $Body.rev) -ne $old.rev) {
+        Stop-Request 409 'Someone else changed the handbook since you opened it. Reload the page to see their changes, then make yours again.'
+    }
+    $raw = ConvertTo-List $Body.sections
+    if ($raw.Count -gt $MaxHandbookSections) { Stop-Request 400 "The handbook can have at most $MaxHandbookSections sections." }
+    $sections = New-Object System.Collections.ArrayList
+    $used = @{}
+    foreach ($s in $raw) {
+        if ($null -eq $s) { continue }
+        $title = Get-CleanText $s.title 80
+        $body = Get-CleanText $s.body $MaxHandbookBody
+        $body = $body.Replace("`r`n", "`n").Replace("`r", "`n")
+        if (-not $title) { Stop-Request 400 'Give every section a heading.' }
+        if (-not $body) { Stop-Request 400 "${title}: write something under the heading, or delete the section." }
+        $id = Get-CleanText $s.id 12
+        if ($id -notmatch '^HB-[0-9A-F]{6}$' -or $used.ContainsKey($id)) {
+            do { $id = 'HB-' + (-join ((New-RandomBytes 3) | ForEach-Object { $_.ToString('X2') })) } while ($used.ContainsKey($id))
+        }
+        $used[$id] = $true
+        [void]$sections.Add([ordered]@{ id = $id; title = $title; body = $body })
+    }
+    Write-JsonFile $HandbookFile ([ordered]@{ sections = @($sections); rev = $old.rev + 1; updatedAt = Get-Stamp; updatedBy = [string]$Admin.name })
+    return Get-Handbook
+}
+
+# The handbook as one person sees it, with when they last marked it read (readRev is the rev
+# they read, so the page can say it has changed since).
+function Get-HandbookFor($User) {
+    $book = Get-Handbook
+    $book.readRev = 0
+    $book.readAt = ''
+    foreach ($r in (Read-JsonList $HandbookReadFile)) {
+        if ([string]$r.username -eq [string]$User.username) {
+            $book.readRev = [int](ConvertTo-Number $r.rev)
+            $book.readAt = [string]$r.at
+        }
+    }
+    return $book
+}
+
+# Marks the handbook read by this person, replacing the time they last marked it.
+function Set-HandbookRead($User) {
+    $book = Get-Handbook
+    if ($book.sections.Count -eq 0) { Stop-Request 400 'There is no handbook yet.' }
+    $keep = New-Object System.Collections.ArrayList
+    foreach ($r in (Read-JsonList $HandbookReadFile)) {
+        if ([string]$r.username -ne [string]$User.username) { [void]$keep.Add($r) }
+    }
+    [void]$keep.Add([ordered]@{ username = [string]$User.username; rev = $book.rev; at = Get-Stamp })
+    Write-JsonFile $HandbookReadFile @($keep)
+    return Get-HandbookFor $User
+}
+
+# The handbook for dispatch, with every driver and whether they have read the one that's up now.
+function Get-AdminHandbook {
+    $book = Get-Handbook
+    $read = @{}
+    foreach ($r in (Read-JsonList $HandbookReadFile)) { $read[[string]$r.username] = $r }
+    $readers = @(foreach ($u in (Read-JsonList $UsersFile)) {
+        if ([string]$u.role -ne 'driver') { continue }
+        $rec = $read[[string]$u.username]
+        $at = ''
+        $rev = 0
+        if ($rec) {
+            $at = [string]$rec.at
+            $rev = [int](ConvertTo-Number $rec.rev)
+        }
+        [ordered]@{ username = [string]$u.username; name = [string]$u.name; at = $at; rev = $rev; current = ($at -ne '' -and $rev -eq $book.rev) }
+    })
+    $book.readers = @($readers | Sort-Object { [string]$_.name })
+    return $book
+}
+
 function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
     if ($Path -eq '/api/admin/drivers') {
         if ($Method -eq 'GET') {
@@ -1766,6 +1878,12 @@ function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
     if ($Path -eq '/api/admin/bid/award') {
         Assert-Method $Method 'POST'
         Send-Json $Res 200 (Grant-BidAwards (Read-JsonBody $Req) $Admin); return
+    }
+    if ($Path -eq '/api/admin/handbook') {
+        # the driver handbook: GET it with who has read it, PUT saves the whole thing
+        if ($Method -eq 'PUT') { Send-Json $Res 200 (Save-Handbook (Read-JsonBody $Req) $Admin); return }
+        Assert-Method $Method 'GET'
+        Send-Json $Res 200 (Get-AdminHandbook); return
     }
     if ($Path -eq '/api/admin/schoolbuses') {
         # the school buses board: PUT saves it all (everyone reads it at /api/schoolbuses)
@@ -2341,6 +2459,16 @@ function Invoke-Api($Req, $Res) {
         if ($method -eq 'PUT') { Send-Json $Res 200 (Save-BidPicks $user (Read-JsonBody $Req)); return }
         Assert-Method $method 'GET'
         Send-Json $Res 200 (Get-DriverBid $user); return
+    }
+    if ($path -eq '/api/handbook') {
+        # the driver handbook, for everyone, with when this person last marked it read
+        Assert-Method $method 'GET'
+        Send-Json $Res 200 (Get-HandbookFor $user); return
+    }
+    if ($path -eq '/api/handbook/read') {
+        # "I have read it": keeps the time and which version it was
+        Assert-Method $method 'POST'
+        Send-Json $Res 200 (Set-HandbookRead $user); return
     }
     if ($path -eq '/api/schoolbuses') {
         # which buses go to which school, for everyone

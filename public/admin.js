@@ -12,6 +12,7 @@
     #/admin/bid              the route bid: drivers rank routes, seniority decides, dispatch awards
     #/admin/trips            extra trips: post field trips and games, drivers sign up (trips.js)
     #/admin/drivers          people who can sign in
+    #/admin/handbook         the driver handbook drivers read (handbook.js)
     #/admin/drivers/new
     #/admin/drivers/:username
     #/admin/inspections      every driver's pre-trips and post-trips
@@ -835,7 +836,10 @@ async function viewAdminDrivers() {
           <h1>People</h1>
           <p class="muted">Everyone who can sign in to the portal.</p>
         </div>
-        <a class="btn btn-primary" href="#/admin/drivers/new">${I.plus}Add person</a>
+        <div class="actions">
+          <a class="btn" href="#/admin/handbook">${I.book}Driver handbook</a>
+          <a class="btn btn-primary" href="#/admin/drivers/new">${I.plus}Add person</a>
+        </div>
       </section>
       <div class="table-wrap card card-flush">
         <table class="table">
