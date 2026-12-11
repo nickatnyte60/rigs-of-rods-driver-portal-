@@ -102,7 +102,7 @@ async function deleteShopBus(bus, openOrders) {
 
 function orderCard(o) {
   return html`
-    <a class="card row-card order-card" href="#/shop/orders/${o.id}" data-status="${o.status}" data-bus="${o.bus}" data-urgent="${o.priority === 'urgent' ? '1' : ''}">
+    <a class="card row-card order-card" href="#/shop/orders/${o.id}" data-id="${o.id}" data-status="${o.status}" data-bus="${o.bus}" data-urgent="${o.priority === 'urgent' ? '1' : ''}">
       <div class="row-main">
         <div class="order-top">
           ${o.priority === 'urgent' ? html`<span class="chip chip-bad">Urgent</span>` : ''}
@@ -141,7 +141,10 @@ async function viewShopOrders() {
             <h1>Work orders</h1>
             <p class="muted">Defects from drivers’ pre-trips and post-trips land here on their own.</p>
           </div>
-          <a class="btn btn-primary" href="#/shop/orders/new">${I.plus}New work order</a>
+          <div class="head-actions">
+            ${orders.length ? reportBtns('PDF') : ''}
+            <a class="btn btn-primary" href="#/shop/orders/new">${I.plus}New work order</a>
+          </div>
         </section>
         ${out.length ? html`
           <a class="status-card tone-bad alert-card" href="#/shop/buses">
@@ -179,15 +182,23 @@ async function viewShopOrders() {
       </div>`,
     mount(main) {
       const page = main.querySelector('#shop-orders');
-      const apply = () => {
+      // what the filters leave on the page: the orders to show, and the words for a report
+      const picked = () => {
         const status = page.querySelector('#wo-status').value;
         const bus = page.querySelector('#wo-bus').value;
         const onlyUrgent = page.querySelector('#wo-urgent').checked;
+        return {
+          rows: sorted.filter((o) => (status === '' || (status === 'active' ? o.status !== 'done' : o.status === status))
+            && (!bus || o.bus === bus) && (!onlyUrgent || o.priority === 'urgent')),
+          filter: [status === 'active' ? 'Not fixed yet' : status ? workStatusLabel(status) : 'Every work order',
+            bus, onlyUrgent ? 'urgent only' : ''].filter(Boolean).join(' · '),
+        };
+      };
+      const apply = () => {
+        const keep = new Set(picked().rows.map((o) => o.id));
         let shown = 0;
         for (const a of page.querySelectorAll('#wo-list > a')) {
-          const s = a.dataset.status;
-          const ok = (status === '' || (status === 'active' ? s !== 'done' : s === status))
-            && (!bus || a.dataset.bus === bus) && (!onlyUrgent || a.dataset.urgent);
+          const ok = keep.has(a.dataset.id);
           a.hidden = !ok;
           shown += ok;
         }
@@ -196,6 +207,7 @@ async function viewShopOrders() {
       };
       page.addEventListener('change', apply);
       apply();
+      wireReport(page, () => { const { rows, filter } = picked(); pdfWorkOrderList(rows, { filter }); });
     },
   };
 }
@@ -215,17 +227,20 @@ async function viewShopOrder(id) {
       <div id="shop-order">
         <a class="back" href="#/shop">${I.back}Work orders</a>
         <section class="page-head">
-          <div class="chips">
-            ${o.priority === 'urgent' ? html`<span class="chip chip-bad">Urgent</span>` : ''}
-            <span class="chip chip-plain">${o.bus}</span>
-            <span class="chip chip-plain">${o.id}</span>
-            ${statusChip(o.status)}
+          <div class="head-row">
+            <div class="chips">
+              ${o.priority === 'urgent' ? html`<span class="chip chip-bad">Urgent</span>` : ''}
+              <span class="chip chip-plain">${o.bus}</span>
+              <span class="chip chip-plain">${o.id}</span>
+              ${statusChip(o.status)}
+            </div>
+            ${reportBtns()}
           </div>
           <h1>${orderHeadline(o)}</h1>
           ${fromDriver(o) ? html`<p class="muted">${o.title}</p>` : o.description ? html`<p class="muted">${o.description}</p>` : ''}
         </section>
 
-        <section class="card">
+        <section class="card print-hide">
           <h2 class="card-title">Status</h2>
           <div class="seg seg-wide status-seg" role="group" aria-label="Work order status">
             ${STATUS_ORDER.map((s) => html`<button type="button" data-status="${s}" aria-pressed="${o.status === s ? 'true' : 'false'}">${workStatusLabel(s)}</button>`)}
@@ -255,7 +270,7 @@ async function viewShopOrder(id) {
           <button type="button" class="btn" data-act="bus">${bus.inService ? 'Take out of service' : 'Return to service'}</button>
         </div>
 
-        <section class="card">
+        <section class="card print-hide">
           <h2 class="card-title">Add a note</h2>
           <form id="note-form" novalidate>
             <div class="field">
@@ -283,6 +298,7 @@ async function viewShopOrder(id) {
     mount(main) {
       const page = main.querySelector('#shop-order');
       const errBox = page.querySelector('#order-error');
+      wireReport(page, () => pdfWorkOrder(o, bus));
       const update = async (body, flash) => {
         try {
           await api('/shop/workorders/' + encodeURIComponent(o.id), { method: 'PUT', body });
@@ -427,7 +443,10 @@ async function viewShopBuses() {
             <h1>Buses</h1>
             <p class="muted">${plural(fleet.length, 'bus', 'buses')} · ${out ? `${out} out of service` : 'all in service'}</p>
           </div>
-          <a class="btn btn-primary" href="#/shop/buses/new">${I.plus}Add bus</a>
+          <div class="head-actions">
+            ${fleet.length ? reportBtns('PDF') : ''}
+            <a class="btn btn-primary" href="#/shop/buses/new">${I.plus}Add bus</a>
+          </div>
         </section>
         <div class="table-wrap card card-flush">
           <table class="table">
@@ -463,6 +482,7 @@ async function viewShopBuses() {
       </div>`,
     mount(main) {
       const page = main.querySelector('#shop-buses');
+      wireReport(page, () => pdfBusList(fleet));
       page.addEventListener('click', async (e) => {
         const orders = e.target.closest('[data-orders]');
         if (orders) { state.shopBus = orders.dataset.orders; location.hash = '#/shop'; return; }

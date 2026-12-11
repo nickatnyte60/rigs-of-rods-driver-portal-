@@ -977,7 +977,7 @@ function adminInspectionRow(p) {
   const v = verdict(p, p.kind);
   const post = p.kind === 'post';
   return html`
-    <a class="card row-card" href="#/admin/${p.kind}trips/${p.id}" data-user="${p.username}" data-kind="${p.kind}" data-flag="${v.tone === 'ok' ? '' : '1'}">
+    <a class="card row-card" href="#/admin/${p.kind}trips/${p.id}" data-id="${p.id}" data-user="${p.username}" data-kind="${p.kind}" data-flag="${v.tone === 'ok' ? '' : '1'}">
       <span class="chip ${post ? 'chip-school' : 'chip-plain'}">${post ? 'Post-trip' : 'Pre-trip'}</span>
       <div class="row-main">
         <strong>${p.driverName} · ${post && p.routeName ? `${p.routeName} · ` : ''}${dayLabel(p.date)} ${fmtClock(p.submittedAt)}</strong>
@@ -997,9 +997,12 @@ async function viewAdminInspections() {
     layout: 'wide',
     html: html`
       <div id="admin-inspections">
-        <section class="page-head">
-          <h1>Inspections</h1>
-          <p class="muted">Every driver’s pre-trips and post-trips, newest first.</p>
+        <section class="page-head head-row">
+          <div>
+            <h1>Inspections</h1>
+            <p class="muted">Every driver’s pre-trips and post-trips, newest first.</p>
+          </div>
+          ${list.length ? reportBtns() : ''}
         </section>
         <div class="toolbar">
           <label class="sr-only" for="pt-kind">Kind</label>
@@ -1022,13 +1025,27 @@ async function viewAdminInspections() {
       </div>`,
     mount(main) {
       const page = main.querySelector('#admin-inspections');
-      const apply = () => {
+      // what the three filters leave on the page: the rows to show, and the words for a report
+      const picked = () => {
         const kind = page.querySelector('#pt-kind').value;
         const who = page.querySelector('#pt-driver').value;
         const flagged = page.querySelector('#pt-flagged').checked;
+        const rows = list.filter((p) => (!kind || p.kind === kind)
+          && (!who || p.username === who)
+          && (!flagged || !(p.safeToOperate && !p.defectCount)));
+        return {
+          kind, who, rows,
+          name: who ? (drivers.find(([u]) => u === who) || [, who])[1] : '',
+          filter: [kind ? (kind === 'post' ? 'Post-trips only' : 'Pre-trips only') : '',
+            flagged ? 'defects and out of service only' : ''].filter(Boolean).join(' · '),
+        };
+      };
+      const apply = () => {
+        const { rows } = picked();
+        const keep = new Set(rows.map((p) => `${p.kind}:${p.id}`));
         let shown = 0;
         for (const a of page.querySelectorAll('#pt-list > a')) {
-          const ok = (!kind || a.dataset.kind === kind) && (!who || a.dataset.user === who) && (!flagged || a.dataset.flag);
+          const ok = keep.has(`${a.dataset.kind}:${a.dataset.id}`);
           a.hidden = !ok;
           shown += ok;
         }
@@ -1036,6 +1053,16 @@ async function viewAdminInspections() {
         page.querySelector('#pt-none').hidden = shown > 0 || !list.length;
       };
       page.addEventListener('change', apply);
+      wireReport(page, () => {
+        const { kind, rows, name, filter } = picked();
+        pdfInspectionList(rows, {
+          kinds: kind || 'both',
+          title: 'Inspections',
+          who: name,
+          filter,
+          file: 'inspections',
+        });
+      });
     },
   };
 }

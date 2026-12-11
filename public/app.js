@@ -65,6 +65,7 @@ const I = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   logout: icon('<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="m10 8-4 4 4 4"/><path d="M6 12h10"/>'),
   print: icon('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>'),
+  download: icon('<path d="M12 3v12"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 20h16"/>'),
   calendar: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   box: icon('<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>'),
   user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
@@ -1295,12 +1296,20 @@ async function viewPretrips() {
           <h1>Pre-trip inspections</h1>
           <p class="muted">Your submitted inspections, newest first.</p>
         </div>
-        <a class="btn btn-primary" href="#/pretrip/new">${I.plus}New pre-trip</a>
+        <div class="head-actions">
+          ${list.length ? reportBtns('PDF') : ''}
+          <a class="btn btn-primary" href="#/pretrip/new">${I.plus}New pre-trip</a>
+        </div>
       </section>
       ${doneToday ? '' : pretripStatusCard(null)}
       ${list.length
         ? html`<div class="list">${list.map(pretripRow)}</div>`
         : html`<div class="empty">No inspections submitted yet.</div>`}`,
+    mount(main) {
+      wireReport(main, () => pdfInspectionList(list, {
+        kinds: 'pre', title: 'Pre-trip inspections', who: state.user.name, file: 'pre-trips',
+      }));
+    },
   };
 }
 
@@ -1358,13 +1367,21 @@ async function viewPosttrips() {
           <h1>Post-trip inspections</h1>
           <p class="muted">After every run: child check, walk-around, park the bus.</p>
         </div>
-        <a class="btn btn-primary" href="#/posttrip/new">${I.plus}New post-trip</a>
+        <div class="head-actions">
+          ${list.length ? reportBtns('PDF') : ''}
+          <a class="btn btn-primary" href="#/posttrip/new">${I.plus}New post-trip</a>
+        </div>
       </section>
       ${todays.length ? html`<h2 class="section-title">Today’s runs</h2>${runChecklistHtml(todays, done)}` : ''}
       <h2 class="section-title">History</h2>
       ${list.length
         ? html`<div class="list">${list.map(posttripRow)}</div>`
         : html`<div class="empty">No post-trips submitted yet.</div>`}`,
+    mount(main) {
+      wireReport(main, () => pdfInspectionList(list, {
+        kinds: 'post', title: 'Post-trip inspections', who: state.user.name, file: 'post-trips',
+      }));
+    },
   };
 }
 
@@ -1785,7 +1802,7 @@ async function viewInspection(id, opts = {}) {
           <h1>${K.title}</h1>
           <p class="muted">${post && p.routeName ? `${p.routeName} · ` : ''}${fmtStamp(p.submittedAt)} · ${p.id}</p>
         </div>
-        <button type="button" class="btn btn-ghost" data-print>${I.print}Print</button>
+        ${reportBtns()}
       </section>
 
       ${post ? html`<div class="verdict tone-ok child-done">${I.riders}<strong>Child check done at ${fmtTime(p.childCheckAt)}. No children on board.</strong></div>` : ''}
@@ -1828,7 +1845,7 @@ async function viewInspection(id, opts = {}) {
 
       <p class="muted small certify-line">${I.check}Certified by ${p.signature} on ${fmtStamp(p.submittedAt)}.</p>`,
     mount(main) {
-      main.querySelector('[data-print]').addEventListener('click', () => window.print());
+      wireReport(main, () => pdfInspection(p, { kind, orders }));
     },
   };
 }

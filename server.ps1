@@ -2217,7 +2217,10 @@ function Get-Fleet {
         $b = & $touch ([string]$f.bus)
         if ($b -and $f.removed -eq $true) { [void]$removed.Add(([string]$f.bus).ToLowerInvariant()) }
         if ($b) {
-            $b.inService = [bool]$f.inService; $b.reason = [string]$f.reason; $b.since = [string]$f.since; $b.by = [string]$f.by
+            $b.inService = [bool]$f.inService; $b.reason = [string]$f.reason; $b.by = [string]$f.by
+            # ConvertFrom-Json reads an ISO stamp as a [datetime], and [string] on one of those gives
+            # "11/10/2026 08:00:00", which the pages can't read. Send it back the way it was stored.
+            $b.since = if ($f.since -is [datetime]) { Get-Stamp $f.since } else { [string]$f.since }
             $b.make = [string]$f.make; $b.model = [string]$f.model; $b.year = $f.year; $b.use = [string]$f.use
         }
     }
