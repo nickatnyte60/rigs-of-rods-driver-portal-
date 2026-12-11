@@ -570,8 +570,53 @@ function addStreetPath(map, overlay, onDone) {
       map.setPath(res.path, { refit: true });
       if (onDone) onDone(res);
     }).catch(() => { /* keep the straight lines */ });
+  } else if (onDone) {
+    onDone({ path: [], metres: 0, routed: false }); // nothing to drive: let the caller say so
   }
   return () => { alive = false; };
+}
+
+/* ---------- turn-by-turn directions ---------- */
+
+const dirArrow = (key) => icon(NQDirections.arrow(key));
+
+/* One step of the drive: the arrow, what to do, and how far it runs. */
+function dirSteps(steps) {
+  return html`${steps.map((s) => html`
+    <li class="dir dir-${s.kind}">
+      <span class="dir-arrow">${dirArrow(s.key)}</span>
+      <span class="dir-cue">${s.text}</span>
+      <span class="dir-dist">${s.dist}</span>
+    </li>`)}`;
+}
+
+/* The empty shell, filled in once the drive has been worked out along the streets. */
+function dirBox(id, title) {
+  return html`
+    <details class="card dirs" id="${id}">
+      <summary>${title}<span class="dir-sum muted"></span></summary>
+      <ol class="dir-list"><li class="dir-wait muted small">Working out the drive along the streets…</li></ol>
+    </details>`;
+}
+
+/* Fills a dirBox. Call it once the road network has loaded, i.e. from addStreetPath's
+   callback: the legs are cached by then, so the walk through them costs nothing. */
+function fillDirections(box, mapData, overlay) {
+  if (!box) return;
+  const list = box.querySelector('.dir-list');
+  const sum = box.querySelector('.dir-sum');
+  const { steps, metres, routed, turns } = NQDirections.build(mapData, overlay);
+  if (!steps.length) {
+    list.innerHTML = html`<li class="dir-wait muted small">These stops aren’t on the map, so there is no drive to describe.</li>`.s;
+    if (sum) sum.textContent = '';
+    return;
+  }
+  list.innerHTML = dirSteps(steps).s;
+  if (!routed) {
+    list.insertAdjacentHTML('beforeend',
+      html`<li class="dir-wait muted small">Part of this run has no road on the map, so it is taken in a straight line.</li>`.s);
+  }
+  if (sum) sum.textContent = `${fmtDist(metres)} · ${plural(turns, 'turn')}`;
 }
 
 /* Turns a route from the server into what the map draws. Stops without map
@@ -1079,6 +1124,7 @@ async function viewRoute(id) {
             ${r.dispatcher && r.dispatcher.phone ? html`<a class="btn btn-small" href="${telUrl(r.dispatcher.phone)}">${I.phone}${r.dispatcher.name || 'Dispatch'}</a>` : ''}
           </div>
         </section>` : ''}
+      ${overlay.stops.length ? dirBox('route-dirs', 'Turn-by-turn directions') : ''}
       <h2 class="section-title">Stops</h2>
       ${rosterData.students.length && status !== 'upcoming' ? html`
         <div class="rider-tally card">
@@ -1157,6 +1203,7 @@ async function viewRoute(id) {
       const stopPath = addStreetPath(map, overlay, (res) => {
         const el = page.querySelector('#route-dist');
         if (el && res.routed) el.textContent = `${fmtDist(res.metres)} by street`;
+        fillDirections(page.querySelector('#route-dirs'), mapData, overlay);
       });
       return () => { stopPath(); map.destroy(); };
     },

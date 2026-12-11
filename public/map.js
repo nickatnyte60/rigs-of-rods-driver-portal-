@@ -794,6 +794,9 @@ window.NQMap = (() => {
       return [(x0 + x1) / 2, (y0 + y1) / 2, kk];
     }
     const allView = () => [(X0 + X1) / 2, (Y0 + Y1) / 2, Math.min(vw / (X1 - X0), vh / (Y1 - Y0)) * 0.96];
+    // opts.fitPad: how much room to leave around a fitted route, in pixels. A big map on a
+    // page someone scrolls wants plenty; a small one shaped to its route wants hardly any.
+    const fitPad = () => (Number.isFinite(opts.fitPad) ? opts.fitPad : Math.min(100, vw / 5));
     function fitView(pts, maxK = 1.2) {
       if (!pts.length) return allView();
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -803,7 +806,7 @@ window.NQMap = (() => {
         if (y < y0) y0 = y;
         if (y > y1) y1 = y;
       }
-      return viewOf(x0, y0, x1, y1, Math.min(100, vw / 5), maxK);
+      return viewOf(x0, y0, x1, y1, fitPad(), maxK);
     }
     const routeView = () => fitView(path().map((p) => [p.x, p.y]).concat(route && route.path ? route.path : []));
     function layerPoints() {

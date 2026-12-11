@@ -1207,15 +1207,41 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .hb-edit-head .row-actions { margin-left: auto; }
 }
 
-/* ---------- route sheets (dispatch prints these for the binder) ---------- */
+/* ---------- turn-by-turn directions ---------- */
+
+.dirs { margin: 1rem 0; }
+.dirs > summary {
+  cursor: pointer; font-weight: 700; padding: .15rem 0;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+}
+.dir-sum { font-size: .85rem; font-weight: 400; white-space: nowrap; }
+.dir-list { list-style: none; margin: .7rem 0 0; padding: 0; }
+.dir {
+  display: grid; grid-template-columns: 1.6rem 1fr auto; align-items: baseline; gap: .1rem .6rem;
+  padding: .4rem .45rem; border-top: 1px solid var(--line);
+}
+.dir:first-child { border-top: 0; }
+.dir-arrow { color: var(--muted); align-self: center; }
+.dir-arrow .icon { width: 1.15rem; height: 1.15rem; display: block; }
+.dir-cue { min-width: 0; }
+.dir-dist { font-size: .88rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dir-arrive { background: var(--sheet-head); border-radius: 6px; }
+.dir-arrive .dir-arrow { color: var(--primary); }
+.dir-arrive .dir-cue { font-weight: 700; }
+.dir-wait { display: block; padding: .35rem 0; border-top: 1px solid var(--line); }
+.dir-list .dir-wait:first-child { border-top: 0; }
+
+/* ---------- route sheets (dispatch prints these for the binder) ----------
+   The sheet is .rsheet, not .sheet: .sheet is the editable spreadsheet above, and its
+   rules (sticky header cells, 34px rows, nowrap) would otherwise land on this table. */
 
 .sheets { display: grid; gap: 1.25rem; }
 .sheet-toggle { display: inline-flex; align-items: center; gap: .4rem; font-size: .95rem; color: var(--ink-2); white-space: nowrap; }
 .sheet-toggle input { width: 18px; height: 18px; accent-color: var(--primary); }
 
-.sheet {
+.rsheet {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: 1.1rem 1.25rem 1rem;
+  box-shadow: var(--shadow); padding: 1.1rem 1.25rem 1rem; font-size: .9rem;
   min-width: 0;  /* without this the stop table widens the whole page on a phone */
 }
 .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
@@ -1225,7 +1251,8 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 .sheet-run { margin: 0; font-size: .85rem; color: var(--muted); white-space: nowrap; }
 
 .sheet-facts {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem;
+  /* the last one is "8.6 mi by street", so it gets a little more room than the times */
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 1.3fr; gap: .5rem;
   margin: .9rem 0; padding: .6rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
 }
 .sheet-facts div { display: grid; gap: .1rem; min-width: 0; }
@@ -1233,10 +1260,24 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 .sheet-facts strong { font-size: 1.05rem; }
 @media (max-width: 720px) { .sheet-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
+/* The map, with the lot and the dispatch notes beside it when it leaves room (is-side),
+   or stacked above it when the route is wide enough to need the whole width. */
+.sheet-top { display: flex; flex-direction: column-reverse; gap: .2rem 1.2rem; align-items: stretch; }
+.sheet-top.is-side { flex-direction: row; align-items: flex-start; }
+.sheet-top.is-side .sheet-map { flex: none; margin: 0; }
+.sheet-side { flex: 1; min-width: 0; }
+/* under a full-width map there is room to set the lot and the notes side by side */
+.sheet-top:not(.is-side) .sheet-side { display: flex; align-items: flex-start; gap: 1.4rem; }
+.sheet-top:not(.is-side) .sheet-side > * { flex: 1 1 0; min-width: 0; }
+@media screen and (max-width: 720px) {  /* screen only: paper is wider than this */
+  .sheet-top.is-side { flex-direction: column-reverse; }
+  .sheet-top.is-side .sheet-map { width: 100% !important; aspect-ratio: 3 / 2 !important; margin: .6rem 0 0; }
+}
 .sheet-where p { margin: .15rem 0; }
 .sheet-note { margin: .7rem 0; padding: .55rem .7rem; border-left: 3px solid var(--accent); background: var(--todo-bg); border-radius: 0 8px 8px 0; }
 .sheet-note p { margin: .15rem 0 0; }
-.sheet-map { height: 320px; margin: .9rem 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+/* width and aspect-ratio come from the route's own shape, set on the element */
+.sheet-map { margin: .9rem auto; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .sheet-map img { display: none; }  /* the picture of the map, taken for printing */
 
 .sheet-table { overflow-x: auto; }  /* the stop table keeps its columns on a narrow screen */
@@ -1259,6 +1300,11 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 .sheet-rider-name { font-weight: 600; }
 .sheet-flag { margin-left: .35rem; font-size: .75rem; color: var(--warn); }
 .sheet-empty { margin: .6rem 0; color: var(--muted); }
+.sheet-dirs { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.sheet-dirs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.sheet-dirs .dir-list { margin-top: .4rem; }
+.sheet-dirs .dir { padding: .3rem .4rem; }
+
 .sheet-elsewhere { margin-top: .8rem; padding-top: .6rem; border-top: 1px dashed var(--line); break-inside: avoid; }
 .sheet-elsewhere strong { font-size: .9rem; }
 
@@ -1284,31 +1330,51 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .hb-section { padding: 0 0 .6rem; border: 0; }
   .hb-body a { color: inherit; text-decoration: none; }
 
+  /* directions: no grey bands, and keep a step whole. A long drive has to be allowed to
+     run over the page, or the card rule would push the whole list onto a page of its own. */
+  .dirs { break-inside: auto; }
+  .dirs > summary { list-style: none; break-after: avoid; }
+  .dirs > summary::-webkit-details-marker { display: none; }
+  .dir { break-inside: avoid; padding: .18rem .3rem; }
+  .dir-arrive { background: none; border-radius: 0; border-top: 1px solid #000; }
+  .dir-arrow { color: #000; }
+
   /* route sheets: one route to a page, edge to edge, no screen furniture */
   .sheets { display: block; }
-  .sheet {
+  .rsheet {
     border: 0; box-shadow: none; padding: 0; background: none;
     break-inside: auto; break-after: page; page-break-after: always;
   }
-  .sheet:last-child { break-after: auto; page-break-after: auto; }
-  .sheet-head h2 { font-size: 20pt; }
+  .rsheet:last-child { break-after: auto; page-break-after: auto; }
+  .sheet-head h2 { font-size: 18pt; }
   .sheet-facts, .sheet-where, .sheet-note, .sheet-foot { break-inside: avoid; }
-  .sheet-facts { border-color: #999; }
+  .sheet-facts { border-color: #999; margin: .6rem 0; padding: .45rem 0; }
+  .sheet-top { gap: .15rem 1.2rem; }
   .sheet-note { background: none; border-left: 3px solid #999; }
-  .sheet-map { height: auto; border-color: #999; break-inside: avoid; }
+  .sheet-map { margin: .35rem auto; border-color: #999; break-inside: avoid; }
   .sheet-map canvas { display: none; }
-  .sheet-map img { display: block; position: static; width: 100%; height: auto; }
+  .sheet-map img { display: block; position: static; width: 100%; height: 100%; object-fit: contain; }
   .nqmap-ctl, .nqmap-coord, .nqmap-tip, .nqmap-hint { display: none !important; }
   .sheet-table { overflow: visible; }
   .sheet-stops { min-width: 0; font-size: 9.5pt; }
+  .sheet-stops th { padding: .3rem .45rem; }
+  .sheet-stops td { padding: .22rem .4rem; }
+  /* the map reference goes beside the stop's name, not under it: a line a row adds up */
+  .sheet-stops td .mono { display: inline; margin-left: .5rem; white-space: nowrap; }
+  .sheet-stops .col-notes { width: 26%; }
+  .sheet-foot { margin-top: .45rem; padding-top: .35rem; border-top-color: #999; }
   .sheet-stops thead { display: table-header-group; }
   .sheet-stops tr { break-inside: avoid; }
   .sheet-stops th { border-bottom-color: #000; }
   .sheet-stops td { border-bottom-color: #bbb; }
   .sheet-stops tr.is-school td { background: none; font-style: italic; }
   .sheet-flag { color: #000; font-weight: 600; }
+  /* the drive gets its own page, so the sheet above it stays one page */
+  .sheet-dirs { border: 0; padding: 0; margin: 0; break-before: page; }
+  .sheet-dirs .dir-list { columns: 2; column-gap: 9mm; font-size: 9.5pt; }
+  .sheet-dirs .dir { padding: .12rem .2rem; grid-template-columns: 1.2rem 1fr auto; }
+  .sheet-dirs .dir-arrow .icon { width: .95rem; height: .95rem; }
   .sheet-elsewhere { border-top-color: #999; }
-  .sheet-foot { border-top-color: #999; }
 }
 
 @page { margin: 14mm; }

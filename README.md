@@ -74,6 +74,7 @@ The map is your **Bartlett street map** artifact (Bartlett, Massachusetts, V12.6
 - `public\map\bartlett.json` has the streets, every road's centreline, places, route signs and area names. It is the artifact's `const D = {...}` data, copied as it is.
 - `public\map.js` draws them, plus the route on top. It also names spots: a place near its sign (such as Bartlett High School), a street corner (`Elm St & Pine St`) or a street.
 - `public\roads.js` finds the drive between stops along the road centrelines in `bartlett.json`. It needs no build step.
+- `public\directions.js` walks that drive, names the street under each piece of it and reads the corners as turns.
 
 If you change the map artifact, the portal keeps showing its old copy until you update it. The easiest way is to ask Claude to "update the map": it copies the changed tiles and the street data out of the artifact, backs up the old copy to `backups\`, and stamps the tiles. By hand: copy the new tiles and data over these files, then stamp the tiles:
 
@@ -101,7 +102,9 @@ You'll be asked for the password twice. Only a salted PBKDF2 hash is stored, in 
 
 **School calendar.** Before the school year starts, open **Routes → School calendar** and set the first and last day of school and the days off. Routes run Monday to Friday on every school day in between.
 
-**Route sheets.** On the admin **Routes** tab, **Route sheets** prints every route, one sheet to a page; a single route's sheet is on its edit page under **Route sheet**. A sheet carries the driver, bus, school, lot, times, the map and every stop in order with its time, riders, notes and RoR coordinates, so a sub driver can drive the route without the portal in front of them. **Rider names** adds each stop's riders with their grade, guardian and phone; leave it off and no student's name is printed. The map on paper is the one on screen, so pan and zoom it first if you want a closer view.
+**Route sheets.** On the admin **Routes** tab, **Route sheets** prints every route, one sheet to a page; a single route's sheet is on its edit page under **Route sheet**. A sheet carries the driver, bus, school, lot, times, the map and every stop in order with its time, riders, notes and RoR coordinates, so a sub driver can drive the route without the portal in front of them. Two boxes add to it. **Rider names** puts each stop's riders under it with their grade, guardian and phone; leave it off and no student's name is printed. **Directions** adds the turn-by-turn drive on a page of its own after each sheet. The map on paper is the one on screen, so pan and zoom it first if you want a closer view.
+
+**Turn-by-turn directions.** A driver's route page has them, under **Turn-by-turn directions** below the map: the whole drive read as turns — "Turn left onto Elm St · 0.3 mi" — with a line at each stop in order, so a driver can follow the run off paper. They come from the same road network the map draws the route with, so they follow the streets and change with the stops. Printing the route page prints them with it; dispatch gets the same list on a route sheet by ticking **Directions**. A stretch of road the map has no name for is still counted and turned at, just not named.
 
 **Route bid.** First set each driver's seniority date on **People** (drivers without one bid after everyone who has one, by name). Then open **Routes → Route bid**, name the bid, pick when it closes and which routes are up for bid, and open bidding. Once it closes, check the results and award the routes. Awarding changes the routes' usual drivers right away, so award when the new assignments should start. The bid is kept in `data\bid.json`:
 
@@ -269,6 +272,7 @@ The installer:
 | `public\handbook.js`     | The driver handbook: the page drivers read (contents, search, Print, "I've read it") and dispatch's editor |
 | `public\map.js`, `public\map\` | The Bartlett map: drawing code, tiles and street data |
 | `public\roads.js`        | Finds the drive between stops along the roads            |
+| `public\directions.js`   | Reads that drive as turn-by-turn directions              |
 | `tools\stamp-tiles.ps1`  | Stamps the map tiles so browsers load new ones after a map update |
 | `tools\convert-to-year-routes.ps1` | One-time: turns routes made day by day (with dates) into year routes |
 | `deploy\`                | Putting it online: `make-package.ps1`, `install-windows-server.ps1`, `uninstall-windows-server.ps1`, `backup-data.ps1` |

@@ -5,8 +5,9 @@
 
    A sheet is what someone needs to drive the route without the portal in front of them:
    who drives it, the bus, the school, the lot, the times, and every stop in order with its
-   time, riders and RoR coordinates. "Rider names" adds each stop's riders underneath; it
-   is off to start with, so the plain sheet carries no student names.
+   time, riders and RoR coordinates. Two boxes add to it: "Rider names" puts each stop's
+   riders under it, and "Directions" puts the turn-by-turn drive at the end. Both are off to
+   start with, so the plain sheet is one page and carries no student names.
 
    Nothing here is editable. The sheet reads the route for the whole school year, not one
    day of it, so a sub driver covering Tuesday still gets the right stops.
@@ -50,20 +51,68 @@ function sheetRiderList(list) {
     </li>`)}</ul>`;
 }
 
+/* The map box is shaped like the drive it shows, so the route fills it instead of sitting in
+   a corner of a letterbox: a run that crosses town gets a wide, short box, one that works a
+   few streets gets a narrow, tall one. The box is never taller than SHEET_MAP_H of the
+   sheet's width, and never flatter than SHEET_MAP_WIDE, so neither becomes a slit.
+
+   The stops alone don't say what the map has to hold: a run often reaches its first stop by
+   a road that leaves the stops' own corner of the map. So the shape is worked out again from
+   the drive once the roads have loaded, and `path` is that drive. */
+const SHEET_MAP_H = 0.44;      // beside the lot box: the map has the page's height to itself
+const SHEET_MAP_H_WIDE = 0.32; // above it: the lot box and the notes want their share too
+const SHEET_MAP_MIN = 38;      // per cent of the sheet's width
+const SHEET_MAP_WIDE = 3.2;    // flattest the box gets, as width over height
+const SHEET_MAP_SIDE = 62;     // wider than this and the lot box goes above the map, not beside it
+
+function mapShape(r, path) {
+  const pts = path && path.length > 1
+    ? path
+    : (r.stops || []).filter(hasXY).concat(hasXY(r.depot) ? [r.depot] : []).map((p) => [p.x, p.y]);
+  let across = 1 / SHEET_MAP_H; // nothing to fit: fill the width
+  if (pts.length > 1) {
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    across = Math.max(1, Math.max(...xs) - Math.min(...xs)) / Math.max(1, Math.max(...ys) - Math.min(...ys));
+  }
+  const wide = across * SHEET_MAP_H * 100 >= SHEET_MAP_SIDE;
+  const h = wide ? SHEET_MAP_H_WIDE : SHEET_MAP_H;
+  const pct = Math.round(Math.min(100, Math.max(wide ? SHEET_MAP_SIDE : SHEET_MAP_MIN, h * across * 100)));
+  return { pct, side: !wide, ratio: Math.min(SHEET_MAP_WIDE, Math.max(across, pct / 100 / h)).toFixed(3) };
+}
+
+// Shapes the box and, once it has settled, fits the drive into it again.
+function shapeMapBox(box, map, shape, pts) {
+  box.style.width = `${shape.pct}%`;
+  box.style.aspectRatio = shape.ratio;
+  const top = box.closest('.sheet-top');
+  if (top) top.classList.toggle('is-side', shape.side);
+  if (pts && map) requestAnimationFrame(() => map.fitTo(pts));
+}
+
+/* The directions name each stop as the table above them does: street stops numbered 1..n,
+   the school by name. The map's own markers are left alone, so this works on a copy. */
+function sheetDirOverlay(r) {
+  const { overlay, index } = routeOverlay(r);
+  let n = 0;
+  const labels = (r.stops || []).map((s) => (s.type === 'School' ? '' : String(++n)));
+  return { ...overlay, stops: overlay.stops.map((s, i) => ({ ...s, label: labels[index[i]] })) };
+}
+
 const sheetRunLabel = (r) => (r.run === 'AM' ? 'AM · lot to school' : r.run === 'PM' ? 'PM · school to lot' : 'Run');
 const sheetFinishLabel = (r) => (r.run === 'PM' ? 'Back at lot' : r.run === 'AM' ? 'Done by' : 'Finish');
 const sheetLotLabel = (r) => (r.run === 'PM' ? 'Finish at' : r.run === 'AM' ? 'Leave from' : 'Start and finish');
 
-/* One route's sheet. `riders` is the grouped roster; show their names only when asked. */
-function routeSheet(r, riders, showNames) {
+/* One route's sheet. `riders` is the grouped roster; names and directions only when asked. */
+function routeSheet(r, riders, showNames, showDirs) {
   const stops = r.stops || [];
   const street = streetStops(r);
   const counted = riderCount(r); // the stop counts, so this matches the Riders column
   let n = 0;
   const rows = stops.map((s) => ({ s, n: s.type === 'School' ? '' : String(++n) })); // the school isn't a numbered stop
+  const side = mapShape(r).side; // a tall, narrow map leaves room beside it
 
   return html`
-    <article class="sheet" data-sheet="${r.id}">
+    <article class="rsheet" data-sheet="${r.id}">
       <header class="sheet-head">
         <div>
           <p class="sheet-eyebrow">Route sheet</p>
@@ -82,15 +131,17 @@ function routeSheet(r, riders, showNames) {
         <div><span>Distance</span><strong data-sheet-dist="${r.id}">${r.estMiles ? `about ${fmtMiles(r.estMiles)} mi` : '—'}</strong></div>
       </div>
 
-      <div class="sheet-where">
-        <p><strong>${sheetLotLabel(r)}:</strong> ${r.depot && r.depot.name ? r.depot.name : 'No lot set'}${r.depot && hasXY(r.depot) ? html` <span class="mono muted small">${NQMap.ror(r.depot.x, r.depot.y)}</span>` : ''}</p>
-        <p><strong>Dispatch:</strong> ${r.dispatcher && r.dispatcher.name ? r.dispatcher.name : 'Transportation office'}${r.dispatcher && r.dispatcher.phone ? ` · ${r.dispatcher.phone}` : ''}</p>
-        <p class="muted small">Runs Monday to Friday on every school day.</p>
+      <div class="sheet-top ${side ? 'is-side' : ''}">
+        <div class="sheet-map" data-sheet-map="${r.id}" aria-label="Map of ${r.name}"></div>
+        <div class="sheet-side">
+          <div class="sheet-where">
+            <p><strong>${sheetLotLabel(r)}:</strong> ${r.depot && r.depot.name ? r.depot.name : 'No lot set'}${r.depot && hasXY(r.depot) ? html` <span class="mono muted small">${NQMap.ror(r.depot.x, r.depot.y)}</span>` : ''}</p>
+            <p><strong>Dispatch:</strong> ${r.dispatcher && r.dispatcher.name ? r.dispatcher.name : 'Transportation office'}${r.dispatcher && r.dispatcher.phone ? ` · ${r.dispatcher.phone}` : ''}</p>
+            <p class="muted small">Runs Monday to Friday on every school day.</p>
+          </div>
+          ${r.notes ? html`<div class="sheet-note"><strong>Dispatch notes</strong><p>${r.notes}</p></div>` : ''}
+        </div>
       </div>
-
-      ${r.notes ? html`<div class="sheet-note"><strong>Dispatch notes</strong><p>${r.notes}</p></div>` : ''}
-
-      <div class="sheet-map" data-sheet-map="${r.id}" aria-label="Map of ${r.name}"></div>
 
       ${stops.length ? html`
         <div class="sheet-table">
@@ -127,6 +178,12 @@ function routeSheet(r, riders, showNames) {
         <span>${r.routeId || r.id}</span>
         <span>Printed ${fmtDay(state.today, true)}</span>
       </footer>
+
+      ${showDirs ? html`
+        <div class="sheet-dirs" data-sheet-dirs="${r.id}">
+          <div class="sheet-dirs-head"><strong>Turn-by-turn directions · ${r.name}</strong><span class="dir-sum muted"></span></div>
+          <ol class="dir-list"><li class="dir-wait muted small">Working out the drive along the streets…</li></ol>
+        </div>` : ''}
     </article>`;
 }
 
@@ -158,10 +215,11 @@ async function viewRouteSheets(id) {
           </div>
           ${wanted.length ? html`<div class="actions">
             <label class="sheet-toggle"><input type="checkbox" id="sheet-names"> Rider names</label>
+            <label class="sheet-toggle"><input type="checkbox" id="sheet-dirs"> Directions</label>
             <button type="button" class="btn btn-primary" id="sheet-print">${I.print}Print</button>
           </div>` : ''}
         </section>
-        ${wanted.length ? html`<div class="sheets" id="sheets">${wanted.map((r) => routeSheet(r, riders.get(r.id), false))}</div>`
+        ${wanted.length ? html`<div class="sheets" id="sheets">${wanted.map((r) => routeSheet(r, riders.get(r.id), false, false))}</div>`
           : html`<div class="empty">No routes yet. <a href="#/admin/routes/new">Add the first one</a>.</div>`}
       </div>`,
 
@@ -196,7 +254,7 @@ async function viewRouteSheets(id) {
       };
       // after the maps settle, and again whenever someone moves one
       let snapTimer = setTimeout(snapshot, 1200);
-      const laterSnap = () => { clearTimeout(snapTimer); snapTimer = setTimeout(snapshot, 500); };
+      const laterSnap = () => { clearTimeout(snapTimer); snapTimer = setTimeout(snapshot, 900); };
       page.addEventListener('pointerup', laterSnap);
       page.addEventListener('wheel', laterSnap, { passive: true });
       window.addEventListener('beforeprint', snapshot);
@@ -207,11 +265,16 @@ async function viewRouteSheets(id) {
           const box = page.querySelector(`[data-sheet-map="${CSS.escape(r.id)}"]`);
           if (!box) continue;
           const { overlay } = routeOverlay(r);
-          const map = NQMap.create(box, mapData, { route: overlay, wheel: 'ctrl' });
+          // shaped here, not in the markup: the portal's CSP ignores a style attribute
+          shapeMapBox(box, null, mapShape(r));
+          // the box is shaped to the route, so it needs almost no padding around it
+          const map = NQMap.create(box, mapData, { route: overlay, wheel: 'ctrl', fitPad: 16 });
           maps.push(map);
           stops.push(addStreetPath(map, overlay, (res) => {
             const el = page.querySelector(`[data-sheet-dist="${CSS.escape(r.id)}"]`);
             if (el && res.routed) el.textContent = `${fmtDist(res.metres)} by street`;
+            fillDirections(page.querySelector(`[data-sheet-dirs="${CSS.escape(r.id)}"]`), mapData, sheetDirOverlay(r));
+            shapeMapBox(box, map, mapShape(r, res.path), res.path); // now the whole drive is known
             laterSnap(); // the route line only follows the streets once this lands
           }));
         }
@@ -222,14 +285,18 @@ async function viewRouteSheets(id) {
       };
       drawMaps();
 
-      // Rider names are off to start with: ticking the box redraws the sheets with them.
+      // Rider names and directions are off to start with: either box redraws the sheets.
       const names = page.querySelector('#sheet-names');
-      names.addEventListener('change', () => {
+      const dirs = page.querySelector('#sheet-dirs');
+      const redraw = () => {
         clearMaps();
-        page.querySelector('#sheets').innerHTML = html`${wanted.map((r) => routeSheet(r, riders.get(r.id), names.checked))}`.s;
+        page.querySelector('#sheets').innerHTML =
+          html`${wanted.map((r) => routeSheet(r, riders.get(r.id), names.checked, dirs.checked))}`.s;
         drawMaps();
         laterSnap();
-      });
+      };
+      names.addEventListener('change', redraw);
+      dirs.addEventListener('change', redraw);
       page.querySelector('#sheet-print').addEventListener('click', () => { snapshot(); window.print(); });
 
       return () => {
