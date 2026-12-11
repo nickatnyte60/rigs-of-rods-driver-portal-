@@ -208,6 +208,7 @@ async function viewAdminRoutes() {
           <div class="actions">
             <a class="btn" href="#/admin/map">${I.map}City map</a>
             <a class="btn" href="#/admin/overlap">${I.route}Overlap check</a>
+            <a class="btn" href="#/admin/routes/print">${I.print}Route sheets</a>
             <a class="btn btn-primary" href="#/admin/routes/new">${I.plus}New route</a>
           </div>
         </section>
@@ -445,6 +446,9 @@ async function viewAdminRouteEdit(id) {
             <p class="muted small">This route runs Monday to Friday on every school day (<a href="#/admin/calendar" data-leave>school calendar</a>).
               Changes here apply to the whole year. For one day only, use the <a href="#/admin/roster" data-leave>Roster</a>.</p>
           </div>
+          ${isNew ? '' : html`<div class="actions">
+            <a class="btn" href="#/admin/routes/${encodeURIComponent(routeId)}/print" data-leave>${I.print}Route sheet</a>
+          </div>`}
         </section>
         <div class="editor">
           <form id="route-form" class="editor-form" novalidate>

@@ -1207,6 +1207,67 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .hb-edit-head .row-actions { margin-left: auto; }
 }
 
+/* ---------- route sheets (dispatch prints these for the binder) ---------- */
+
+.sheets { display: grid; gap: 1.25rem; }
+.sheet-toggle { display: inline-flex; align-items: center; gap: .4rem; font-size: .95rem; color: var(--ink-2); white-space: nowrap; }
+.sheet-toggle input { width: 18px; height: 18px; accent-color: var(--primary); }
+
+.sheet {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 1.1rem 1.25rem 1rem;
+  min-width: 0;  /* without this the stop table widens the whole page on a phone */
+}
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.sheet-eyebrow { margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.sheet-head h2 { margin: .1rem 0 .2rem; font-size: 1.5rem; line-height: 1.2; }
+.sheet-sub { margin: 0; color: var(--ink-2); }
+.sheet-run { margin: 0; font-size: .85rem; color: var(--muted); white-space: nowrap; }
+
+.sheet-facts {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem;
+  margin: .9rem 0; padding: .6rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.sheet-facts div { display: grid; gap: .1rem; min-width: 0; }
+.sheet-facts span { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.sheet-facts strong { font-size: 1.05rem; }
+@media (max-width: 720px) { .sheet-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.sheet-where p { margin: .15rem 0; }
+.sheet-note { margin: .7rem 0; padding: .55rem .7rem; border-left: 3px solid var(--accent); background: var(--todo-bg); border-radius: 0 8px 8px 0; }
+.sheet-note p { margin: .15rem 0 0; }
+.sheet-map { height: 320px; margin: .9rem 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sheet-map img { display: none; }  /* the picture of the map, taken for printing */
+
+.sheet-table { overflow-x: auto; }  /* the stop table keeps its columns on a narrow screen */
+.sheet-stops { width: 100%; min-width: 32rem; border-collapse: collapse; font-size: .95rem; }
+.sheet-stops th {
+  text-align: left; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+  padding: .4rem .5rem; border-bottom: 1px solid var(--ink-2);
+}
+.sheet-stops td { padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sheet-stops tr.is-school td { background: var(--info-bg); }
+.sheet-stops .col-n { width: 2.2rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sheet-stops .col-time { width: 5rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet-stops .col-riders { width: 4rem; text-align: center; font-variant-numeric: tabular-nums; }
+.sheet-stops .col-notes { width: 11rem; color: var(--ink-2); }
+.sheet-stop-name { font-weight: 600; }
+.sheet-tag { margin-left: .4rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+
+.sheet-riders { list-style: none; margin: .35rem 0 .1rem; padding: 0; display: grid; gap: .15rem; }
+.sheet-riders li { font-size: .88rem; }
+.sheet-rider-name { font-weight: 600; }
+.sheet-flag { margin-left: .35rem; font-size: .75rem; color: var(--warn); }
+.sheet-empty { margin: .6rem 0; color: var(--muted); }
+.sheet-elsewhere { margin-top: .8rem; padding-top: .6rem; border-top: 1px dashed var(--line); break-inside: avoid; }
+.sheet-elsewhere strong { font-size: .9rem; }
+
+.sheet-foot {
+  display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: space-between;
+  margin-top: .7rem; padding-top: .5rem; border-top: 1px solid var(--line);
+  font-size: .8rem; color: var(--muted);
+}
+
 /* ---------- print (pre-trip record, buses by school) ---------- */
 
 @media print {
@@ -1222,4 +1283,32 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .hb-contents, .hb-find, .hb-readers, .hb-status, .hb-hint, .hb-readbar { display: none !important; }
   .hb-section { padding: 0 0 .6rem; border: 0; }
   .hb-body a { color: inherit; text-decoration: none; }
+
+  /* route sheets: one route to a page, edge to edge, no screen furniture */
+  .sheets { display: block; }
+  .sheet {
+    border: 0; box-shadow: none; padding: 0; background: none;
+    break-inside: auto; break-after: page; page-break-after: always;
+  }
+  .sheet:last-child { break-after: auto; page-break-after: auto; }
+  .sheet-head h2 { font-size: 20pt; }
+  .sheet-facts, .sheet-where, .sheet-note, .sheet-foot { break-inside: avoid; }
+  .sheet-facts { border-color: #999; }
+  .sheet-note { background: none; border-left: 3px solid #999; }
+  .sheet-map { height: auto; border-color: #999; break-inside: avoid; }
+  .sheet-map canvas { display: none; }
+  .sheet-map img { display: block; position: static; width: 100%; height: auto; }
+  .nqmap-ctl, .nqmap-coord, .nqmap-tip, .nqmap-hint { display: none !important; }
+  .sheet-table { overflow: visible; }
+  .sheet-stops { min-width: 0; font-size: 9.5pt; }
+  .sheet-stops thead { display: table-header-group; }
+  .sheet-stops tr { break-inside: avoid; }
+  .sheet-stops th { border-bottom-color: #000; }
+  .sheet-stops td { border-bottom-color: #bbb; }
+  .sheet-stops tr.is-school td { background: none; font-style: italic; }
+  .sheet-flag { color: #000; font-weight: 600; }
+  .sheet-elsewhere { border-top-color: #999; }
+  .sheet-foot { border-top-color: #999; }
 }
+
+@page { margin: 14mm; }

@@ -101,6 +101,8 @@ You'll be asked for the password twice. Only a salted PBKDF2 hash is stored, in 
 
 **School calendar.** Before the school year starts, open **Routes → School calendar** and set the first and last day of school and the days off. Routes run Monday to Friday on every school day in between.
 
+**Route sheets.** On the admin **Routes** tab, **Route sheets** prints every route, one sheet to a page; a single route's sheet is on its edit page under **Route sheet**. A sheet carries the driver, bus, school, lot, times, the map and every stop in order with its time, riders, notes and RoR coordinates, so a sub driver can drive the route without the portal in front of them. **Rider names** adds each stop's riders with their grade, guardian and phone; leave it off and no student's name is printed. The map on paper is the one on screen, so pan and zoom it first if you want a closer view.
+
 **Route bid.** First set each driver's seniority date on **People** (drivers without one bid after everyone who has one, by name). Then open **Routes → Route bid**, name the bid, pick when it closes and which routes are up for bid, and open bidding. Once it closes, check the results and award the routes. Awarding changes the routes' usual drivers right away, so award when the new assignments should start. The bid is kept in `data\bid.json`:
 
 ```json
@@ -258,6 +260,7 @@ The installer:
 | `config\posttrip.json`   | Post-trip inspection items                               |
 | `public\`                | The web pages (HTML, CSS, JavaScript)                    |
 | `public\admin.js`        | The admin pages                                          |
+| `public\routesheet.js`   | Dispatch's printable route sheets: one route, or all of them one to a page |
 | `public\shop.js`         | The shop pages: work orders and buses                    |
 | `public\roster.js`       | Rosters: the driver's rider roster, and the admin's buses-and-drivers board, student spreadsheet and bus roster |
 | `public\overlap.js`      | The admin's overlap check: every line on the map, and where they share stops or streets |
