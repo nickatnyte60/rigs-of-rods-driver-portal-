@@ -13,11 +13,14 @@
 #>
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$mapDir = Join-Path $root 'public\map'
+$mapDir = Join-Path (Join-Path $root 'public') 'map'
 $tileDir = Join-Path $mapDir 't'
 
-$files = @(Get-ChildItem $tileDir -Recurse -File -Filter *.png | Sort-Object FullName)
-$sums = $files | ForEach-Object { $_.FullName.Substring($tileDir.Length) + '=' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+# Build the list as '/0/0_0.png=<hash>' lines, sorted the same way everywhere,
+# so the same tiles always give the same fingerprint.
+$files = @(Get-ChildItem $tileDir -Recurse -File -Filter *.png)
+$sums = @($files | ForEach-Object { ($_.FullName.Substring($tileDir.Length) -replace '\\', '/') + '=' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash })
+[Array]::Sort([string[]]$sums, [StringComparer]::Ordinal)
 $sha = [Security.Cryptography.SHA256]::Create()
 $print = -join ($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($sums -join "`n"))[0..5] | ForEach-Object { $_.ToString('x2') })
 

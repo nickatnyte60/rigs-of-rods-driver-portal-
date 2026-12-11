@@ -68,10 +68,10 @@ Each driver has an AM and a PM route for the school year, and a seniority date (
 
 ## The map
 
-The map is your **Bartlett street map** artifact (Bartlett, Massachusetts, V10.29.24), copied into `public\map\`:
+The map is your **Bartlett street map** artifact (Bartlett, Massachusetts, V12.6.26), copied into `public\map\`:
 
-- `public\map\t\` has the terrain tiles (4 zoom levels, up to 1 pixel per metre). The artifact also has a sharper fifth level (2 pixels per metre) that the portal doesn't copy, so the closest zoom is a little softer than in the artifact.
-- `public\map\bartlett.json` has the streets, every road's centreline, places, route signs and area names. It is the artifact's `const D = {...}` data, with the fifth tile level left out.
+- `public\map\t\` has the terrain tiles: 5 zoom levels, up to 2 pixels per metre, the same as the artifact.
+- `public\map\bartlett.json` has the streets, every road's centreline, places, route signs and area names. It is the artifact's `const D = {...}` data, copied as it is.
 - `public\map.js` draws them, plus the route on top. It also names spots: a place near its sign (such as Bartlett High School), a street corner (`Elm St & Pine St`) or a street.
 - `public\roads.js` finds the drive between stops along the road centrelines in `bartlett.json`. It needs no build step.
 

@@ -37,7 +37,7 @@
 */
 
 window.NQMap = (() => {
-  const KMAX = 2.5; // the sharpest tiles are 1 pixel per metre
+  const KMAX = 4; // the sharpest tiles are 2 pixels per metre
   const FF = '"Barlow Semi Condensed", "Arial Narrow", "Segoe UI", system-ui, sans-serif';
   const F = {
     minor: `500 13px ${FF}`, major: `600 13.5px ${FF}`, plate: `600 14px ${FF}`, place: `600 13px ${FF}`,
