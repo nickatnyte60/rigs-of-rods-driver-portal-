@@ -119,7 +119,11 @@ $current = ''
 if (Test-Path -LiteralPath $versionFile) { $current = [string]@(Get-Content -LiteralPath $versionFile -TotalCount 1)[0] }
 Write-Host "  this server: $(if ($current) { $current.Trim() } else { 'no version.txt, so a build from before it kept one' })"
 Write-Host "  on GitHub:   $build  ($subject)"
-if (-not $Force -and $current.Trim() -eq $build) {
+# Compare the commit, not the whole line: a zip built by make-package.ps1 stamps the time it was
+# zipped, this script stamps the commit's own date, and the same code can carry either.
+$currentSha = ''
+if ($current -match '([0-9a-f]{7,40})\s*$') { $currentSha = $Matches[1] }
+if (-not $Force -and $currentSha -and $sha.StartsWith($currentSha)) {
     Write-Host 'Already on that commit. Nothing to do. Add -Force to put it on again.' -ForegroundColor Green
     return
 }
