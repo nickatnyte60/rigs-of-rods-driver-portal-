@@ -53,7 +53,8 @@ const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 
 function newReport(title, foot) {
   if (!window.NQPdf) throw new Error('the PDF part of the portal didn’t load');
-  return NQPdf.doc({ title, foot: foot || 'Driver Portal' });
+  // the portal's own name and logo: a report leaves the building, so it says whose it is
+  return NQPdf.doc({ title, foot: foot || brandName(), maker: brandName(), logo: state.brandPdf });
 }
 
 // The strip under a report's title: the verdict, or a count, in its own tinted band.

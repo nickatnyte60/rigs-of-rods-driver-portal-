@@ -13,6 +13,7 @@
     #/admin/trips            extra trips: post field trips and games, drivers sign up (trips.js)
     #/admin/drivers          people who can sign in
     #/admin/handbook         the driver handbook drivers read (handbook.js)
+    #/admin/settings         the portal's own name and logo (settings.js)
     #/admin/drivers/new
     #/admin/drivers/:username
     #/admin/inspections      every driver's pre-trips and post-trips
@@ -841,6 +842,7 @@ async function viewAdminDrivers() {
           <p class="muted">Everyone who can sign in to the portal.</p>
         </div>
         <div class="actions">
+          <a class="btn" href="#/admin/settings">${I.gear}Portal settings</a>
           <a class="btn" href="#/admin/handbook">${I.book}Driver handbook</a>
           <a class="btn btn-primary" href="#/admin/drivers/new">${I.plus}Add person</a>
         </div>

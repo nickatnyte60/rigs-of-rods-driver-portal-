@@ -81,6 +81,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+/* hidden means hidden: without this, any class that sets display (.btn, .empty) outranks the
+   browser's own [hidden] rule, and JS that sets el.hidden = true leaves the thing on screen. */
+[hidden] { display: none !important; }
 .boot, .loading { padding: 3rem 1rem; text-align: center; color: var(--muted); }
 
 /* ---------- top bar and navigation ---------- */
@@ -92,8 +95,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
   padding: 0 1.25rem;
   background: var(--brand); color: #fff;
 }
-.brand { display: flex; align-items: center; gap: .55rem; color: #fff; text-decoration: none; font-weight: 700; font-size: 1.05rem; letter-spacing: .01em; }
+.brand { display: flex; align-items: center; gap: .55rem; min-width: 0; color: #fff; text-decoration: none; font-weight: 700; font-size: 1.05rem; letter-spacing: .01em; }
 .brand .icon { color: var(--accent); width: 1.6em; height: 1.6em; }
+/* the logo an admin uploaded, in place of the bus icon */
+.brand-mark.is-logo { width: 1.9em; height: 1.9em; object-fit: contain; border-radius: 6px; flex: none; }
+/* a district's name can be long: it gives way to the tabs and the sign-out button, rather than
+   pushing them off the side of a phone */
+.brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tabs { display: flex; gap: .25rem; margin-left: 1.25rem; }
 .tabs a {
   display: flex; align-items: center; gap: .45rem;
@@ -129,11 +137,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tabs[data-count="8"] a .icon { display: none; }
 }
 @media (min-width: 721px) and (max-width: 1080px) {
-  .topbar:has(.tabs[data-count="8"]) .brand > span:not(.brand-tag) { display: none; }
+  .topbar:has(.tabs[data-count="8"]) .brand > .brand-text { display: none; }
 }
 @media (min-width: 721px) and (max-width: 1000px) {
-  .topbar:has(.tabs[data-count="6"]) .brand > span:not(.brand-tag),
-  .topbar:has(.tabs[data-count="7"]) .brand > span:not(.brand-tag) { display: none; }
+  .topbar:has(.tabs[data-count="6"]) .brand > .brand-text,
+  .topbar:has(.tabs[data-count="7"]) .brand > .brand-text { display: none; }
 }
 @media (min-width: 721px) and (max-width: 940px) {
   .tabs[data-count="8"] a { padding: .45rem .4rem; font-size: .9rem; }
@@ -601,10 +609,41 @@ textarea { resize: vertical; }
   display: grid; place-items: center; background: var(--brand); color: var(--accent);
 }
 .login-mark .icon { width: 2rem; height: 2rem; }
+/* a logo brings its own background, so it gets the room instead of sitting in the dark box */
+.login-mark.is-logo { background: none; object-fit: contain; padding: 0; }
 .login-card h1 { font-size: 1.6rem; margin-bottom: .3rem; }
 .login-card > .muted { margin-bottom: 1.4rem; }
 .login-card form { margin-bottom: 1.2rem; }
 .login-card .btn-block { margin-top: .4rem; }
+
+/* ---------- portal settings: the name and logo an admin sets (settings.js) ---------- */
+.logo-pick { display: flex; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.logo-box {
+  width: 5.5rem; height: 5.5rem; flex: none; border-radius: 14px;
+  display: grid; place-items: center; background: var(--brand); color: var(--accent);
+  border: 1px solid var(--line);
+}
+.logo-box .icon { width: 2.6rem; height: 2.6rem; }
+.logo-box .brand-mark.is-logo { width: 4.6rem; height: 4.6rem; border-radius: 8px; }
+.logo-acts { display: grid; gap: .5rem; justify-items: start; align-content: start; }
+.logo-acts .btn { cursor: pointer; }
+.drop {
+  margin-top: .75rem; padding: .9rem; border: 2px dashed var(--line); border-radius: 12px;
+  text-align: center; color: var(--muted); font-size: .92rem;
+}
+.drop.is-over { border-color: var(--accent); color: var(--ink); background: var(--surface-2); }
+.brand-demo { display: grid; gap: .9rem; margin-bottom: 1rem; }
+.brand-demo > * { min-width: 0; }   /* a long name shrinks here too, instead of widening the page */
+.demo-bar { background: var(--brand); border-radius: 12px; padding: .7rem .9rem; }
+.demo-bar .brand { font-size: 1.05rem; }
+.demo-login {
+  display: grid; justify-items: center; gap: .15rem; text-align: center;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem;
+}
+.demo-login .login-mark { width: 3.4rem; height: 3.4rem; margin-bottom: .5rem; }
+.demo-login .login-mark.is-logo { width: 3.4rem; height: 3.4rem; object-fit: contain; }
+.demo-login strong { font-size: 1.25rem; }
+@media (min-width: 620px) { .brand-demo { grid-template-columns: 1fr 1fr; align-items: start; } }
 .pw { position: relative; }
 .pw input { padding-right: 4.5rem; }
 .pw-toggle {
@@ -1249,7 +1288,12 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   min-width: 0;  /* without this the stop table widens the whole page on a phone */
 }
 .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-.sheet-eyebrow { margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.sheet-eyebrow {
+  display: flex; align-items: center; gap: .35rem; margin: 0 0 .1rem;
+  font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+}
+/* the portal's own logo, where a letterhead would have it */
+.sheet-logo { width: 2.1em; height: 2.1em; object-fit: contain; }
 .sheet-head h2 { margin: .1rem 0 .2rem; font-size: 1.5rem; line-height: 1.2; }
 .sheet-sub { margin: 0; color: var(--ink-2); }
 .sheet-run { margin: 0; font-size: .85rem; color: var(--muted); white-space: nowrap; }

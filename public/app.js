@@ -19,7 +19,8 @@
 */
 
 const app = document.getElementById('app');
-const state = { user: null, today: null, checklists: {}, flash: null, next: null };
+// brand: the portal's name and logo; brandPdf: the same logo, ready for a report's masthead
+const state = { user: null, today: null, checklists: {}, flash: null, next: null, brand: null, brandPdf: null };
 
 /* ---------------------------------------------------------------- HTML templates
    Every value interpolated into html`` is escaped unless it is itself html``. */
@@ -70,6 +71,7 @@ const I = {
   box: icon('<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>'),
   user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
   book: icon('<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H19v16H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v4H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7h7M8 10.5h7"/>'),
+  gear: icon('<path d="M4 7h9M17.5 7H20M4 17h2.5M11 17h9"/><circle cx="15" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/>'),
 };
 
 /* ---------------------------------------------------------------- formatting */
@@ -222,6 +224,60 @@ async function loadMe() {
   state.today = me.today;
 }
 
+/* ---------------------------------------------------------------- the portal's own name and logo
+
+   An admin sets both on Settings. They go wherever the portal names itself: the tab bar, the
+   sign-in page, the browser tab and its icon, route sheets and downloaded reports. Until one is
+   set, the portal uses its own name and the bus icon it ships with. The sign-in page needs them
+   before anyone has signed in, so /api/branding asks for no session. */
+
+const BRAND_FALLBACK = { name: 'Driver Portal', logo: '' };
+const brandName = () => (state.brand && state.brand.name) || BRAND_FALLBACK.name;
+const brandLogo = () => (state.brand && state.brand.logo) || '';
+
+// The logo, or the bus icon the portal ships with. `cls` places it: brand-mark, login-mark.
+function brandMark(cls) {
+  const logo = brandLogo();
+  return logo
+    ? html`<img class="${cls} is-logo" src="${logo}" alt="" width="40" height="40">`
+    : html`<span class="${cls}">${I.bus}</span>`;
+}
+
+async function loadBrand() {
+  if (state.brand) return state.brand;
+  try {
+    const b = await api('/branding');
+    state.brand = { name: String(b.name || '').trim() || BRAND_FALLBACK.name, logo: String(b.logo || '') };
+  } catch {
+    state.brand = { ...BRAND_FALLBACK };   // a portal that can't say its name still works
+  }
+  applyBrand();
+  return state.brand;
+}
+
+/* The browser tab: its icon, and the name after the page's own title. */
+function applyBrand() {
+  const logo = brandLogo();
+  const link = document.querySelector('link[rel=icon]');
+  if (link) link.href = logo || '/icon.svg';
+  const dot = document.title.indexOf(' · ');
+  document.title = dot < 0 ? brandName() : `${document.title.slice(0, dot)} · ${brandName()}`;
+  // the same logo as JPEG bytes, for the masthead of a downloaded report: made now, so that
+  // pressing Download never waits for it, and left undone if the browser won't play along
+  state.brandPdf = null;
+  if (logo && window.NQPdf) {
+    NQPdf.logoBytes(logo).then((im) => { if (brandLogo() === logo) state.brandPdf = im; }).catch(() => { /* reports go out without it */ });
+  }
+}
+
+/* After Settings saves: everything on screen that carries the name or the logo. */
+function refreshBrand(brand) {
+  state.brand = { name: brand.name || BRAND_FALLBACK.name, logo: brand.logo || '' };
+  applyBrand();
+  const shell = document.querySelector('.topbar .brand');
+  if (shell) shell.innerHTML = html`${brandMark('brand-mark')}<span class="brand-text">${brandName()}</span>${ROLE_TAG[state.user.role] ? html`<span class="brand-tag">${ROLE_TAG[state.user.role]}</span>` : ''}`.s;
+}
+
 async function getChecklist(kind) {
   if (!state.checklists[kind]) state.checklists[kind] = await api(kind === 'post' ? '/checklist?kind=post' : '/checklist');
   return state.checklists[kind];
@@ -271,6 +327,12 @@ async function render() {
   }
   if (!page) { location.replace('#/'); return; }
 
+  // the name and logo come first: the sign-in page wears them too
+  if (!state.brand) {
+    await loadBrand();
+    if (id !== renderId) return;
+  }
+
   if (!state.user) {
     try {
       await loadMe();
@@ -293,7 +355,7 @@ async function render() {
     if (id !== renderId) return;
     runUnmount();
     app.innerHTML = out.html.s;
-    document.title = `${out.title} · Driver Portal`;
+    document.title = `${out.title} · ${brandName()}`;
     if (out.mount) out.mount(app);
     return;
   }
@@ -310,7 +372,7 @@ async function render() {
     main.classList.toggle('main-wide', Boolean(out.wide));            // edge to edge (the city map)
     main.classList.toggle('main-xl', out.layout === 'wide');           // wider page (admin tables, editor)
     main.innerHTML = html`${flash ? html`<div class="flash" role="status">${I.check}<span>${flash}</span></div>` : ''}${out.html}`.s;
-    document.title = `${out.title} · Driver Portal`;
+    document.title = `${out.title} · ${brandName()}`;
     if (out.mount) {
       const cleanup = out.mount(main);
       if (typeof cleanup === 'function') unmount = cleanup;
@@ -364,7 +426,7 @@ function ensureShell(tab) {
     const tabs = ROLE_TABS[role];
     app.innerHTML = html`
       <header class="topbar">
-        <a class="brand" href="${tabs[0][0]}">${I.bus}<span>Driver Portal</span>${ROLE_TAG[role] ? html`<span class="brand-tag">${ROLE_TAG[role]}</span>` : ''}</a>
+        <a class="brand" href="${tabs[0][0]}">${brandMark('brand-mark')}<span class="brand-text">${brandName()}</span>${ROLE_TAG[role] ? html`<span class="brand-tag">${ROLE_TAG[role]}</span>` : ''}</a>
         <nav class="tabs" aria-label="Main" data-count="${tabs.length}">
           ${tabs.map(([href, key, ic, label, also, short]) => html`<a href="${href}" data-tab="${key}" data-also="${also || ''}">${I[ic]}<span>${short
             ? html`<span class="tab-long">${label}</span><span class="tab-short">${short}</span>`
@@ -403,8 +465,8 @@ async function viewLogin() {
     html: html`
       <div class="login-wrap">
         <div class="login-card">
-          <div class="login-mark">${I.bus}</div>
-          <h1>Driver Portal</h1>
+          ${brandMark('login-mark')}
+          <h1>${brandName()}</h1>
           <p class="muted">Sign in to see your bus routes and complete your pre-trip inspection.</p>
           <form id="login-form" novalidate>
             <div class="field">

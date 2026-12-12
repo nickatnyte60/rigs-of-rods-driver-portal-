@@ -26,6 +26,7 @@ window.NQPdf = (() => {
   const MARGIN = 48;
   const LINE = 1.35;          // line height, as a multiple of the type size
   const RULE = '0.85';        // the grey of a hairline between rows
+  const LOGO_H = 30;          // how tall the logo stands in a report's masthead
 
   /* A colour is '0.4' (grey) or '0.9 0.95 0.9' (red green blue), 0 to 1. */
   const fill = (c) => `${c} ${String(c).trim().split(/\s+/).length === 3 ? 'rg' : 'g'}`;
@@ -118,6 +119,7 @@ window.NQPdf = (() => {
   const num = (n) => (Math.round(n * 100) / 100).toString();
 
   function doc(opts = {}) {
+    const logo = opts.logo && opts.logo.data ? opts.logo : null;   // from NQPdf.logoBytes()
     const margin = Number.isFinite(opts.margin) ? opts.margin : MARGIN;
     const left = margin, right = PAGE.w - margin, width = right - left;
     const foot = opts.foot || '';
@@ -190,10 +192,18 @@ window.NQPdf = (() => {
         return api;
       },
 
-      /* The report's masthead: what it is, and one line saying whose and when. */
+      /* The report's masthead: what it is, one line saying whose and when, and the portal's
+         logo off to the right, where a letterhead would have it. */
       title(main, sub) {
-        api.line(main, { font: 'b', size: 17 });
-        if (sub) api.line(sub, { size: 10, grey: '0.35' });
+        const top = y;
+        const room = logo ? LOGO_H * (logo.w / logo.h) + 14 : 0;
+        api.line(clip(main, 'b', 17, width - room), { font: 'b', size: 17 });
+        if (sub) api.line(clip(sub, 'r', 10, width - room), { size: 10, grey: '0.35' });
+        if (logo) {
+          const w = LOGO_H * (logo.w / logo.h);
+          ops.push(`q ${num(w)} 0 0 ${num(LOGO_H)} ${num(right - w)} ${num(top - LOGO_H - 2)} cm /Im1 Do Q`);
+          if (y > top - LOGO_H - 6) y = top - LOGO_H - 6;
+        }
         api.rule({ grey: '0.5', gap: 7 });
         return api;
       },
@@ -284,7 +294,7 @@ window.NQPdf = (() => {
           }
           return body.join('\n');
         });
-        return build(content, opts.title || 'Report');
+        return build(content, opts.title || 'Report', logo, opts.maker);
       },
 
       blob() { return new Blob([api.bytes()], { type: 'application/pdf' }); },
@@ -306,7 +316,7 @@ window.NQPdf = (() => {
 
   /* ---------- the file itself ---------- */
 
-  function build(contents, title) {
+  function build(contents, title, logo, maker) {
     const objs = [];                       // 1-based; objs[i] is the body of object i + 1
     const add = (s) => { objs.push(s); return objs.length; };
 
@@ -318,13 +328,18 @@ window.NQPdf = (() => {
     ].map(add);
     const catalogId = add('');             // 4: filled in below
     const pagesId = add('');               // 5
+    // The logo rides along as a JPEG, which a PDF takes as it is: no decoding, no compressing.
+    const logoId = logo ? add(`<< /Type /XObject /Subtype /Image /Width ${logo.w} /Height ${logo.h} `
+      + `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.data.length} >>\n`
+      + `stream\n${logo.data}\nendstream`) : 0;
     contents.forEach((body, i) => {
       const streamId = add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
       pageIds[i] = add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] `
-        + `/Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >> >> `
+        + `/Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >>`
+        + `${logoId ? ` /XObject << /Im1 ${logoId} 0 R >>` : ''} >> `
         + `/Contents ${streamId} 0 R >>`);
     });
-    const infoId = add(`<< /Title (${esc(title)}) /Producer (Driver Portal) >>`);
+    const infoId = add(`<< /Title (${esc(title)}) /Producer (${esc(maker || 'Driver Portal')}) >>`);
     objs[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
     objs[pagesId - 1] = `<< /Type /Pages /Count ${pageIds.length} /Kids [${pageIds.map((n) => `${n} 0 R`).join(' ')}] >>`;
 
@@ -345,5 +360,32 @@ window.NQPdf = (() => {
     return u8;
   }
 
-  return { doc, textWidth, wrap, clip, PAGE, MARGIN };
+  /* A picture the page can load (the portal's logo) as the JPEG bytes a PDF holds directly:
+     { data, w, h }. JPEG carries no transparency, so it is laid on white first. */
+  async function logoBytes(src, box = 192) {
+    const img = await new Promise((ok, no) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => no(new Error('that logo could not be read'));
+      i.src = src;
+    });
+    const w0 = img.naturalWidth || img.width;
+    const h0 = img.naturalHeight || img.height;
+    if (!w0 || !h0) throw new Error('that logo has no size');
+    const k = Math.min(1, box / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * k));
+    const h = Math.max(1, Math.round(h0 * k));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+    const url = c.toDataURL('image/jpeg', 0.92);
+    return { data: atob(url.slice(url.indexOf(',') + 1)), w, h };
+  }
+
+  return { doc, logoBytes, textWidth, wrap, clip, PAGE, MARGIN };
 })();

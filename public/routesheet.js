@@ -115,7 +115,7 @@ function routeSheet(r, riders, showNames, showDirs) {
     <article class="rsheet" data-sheet="${r.id}">
       <header class="sheet-head">
         <div>
-          <p class="sheet-eyebrow">Route sheet</p>
+          <p class="sheet-eyebrow">${brandLogo() ? html`<img class="sheet-logo" src="${brandLogo()}" alt="">` : ''}<span>${brandName()} · Route sheet</span></p>
           <h2>${r.name}</h2>
           <p class="sheet-sub">${[r.driverName || r.username, r.vehicle, r.school ? `${r.run === 'PM' ? 'from' : 'to'} ${r.school}` : ''].filter(Boolean).join(' · ')}</p>
         </div>

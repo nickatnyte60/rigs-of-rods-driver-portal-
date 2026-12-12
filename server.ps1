@@ -78,6 +78,12 @@ $HandbookReadFile = Join-Path $DataDir 'handbook-read.json'
 $MaxHandbookSections = 30
 $MaxHandbookBody     = 5000  # characters in one section
 
+# What the portal calls itself: the name on every page and the logo beside it (see "branding").
+$BrandingFile   = Join-Path $DataDir 'branding.json'
+$DefaultBrand   = 'Driver Portal'
+$MaxBrandName   = 60
+$MaxBrandLogo   = 140000     # characters of data: URL, so about 100 KB of PNG
+
 $SessionHours    = 12        # one shift
 $MaxFailedLogins = 5
 $LockoutMinutes  = 5
@@ -1812,7 +1818,56 @@ function Get-AdminHandbook {
     return $book
 }
 
+# ---------------------------------------------------------------- branding
+#
+# branding.json: { name, logo, updatedAt, updatedBy }. The name goes wherever the portal names
+# itself - the tab bar, the sign-in page, the browser tab, route sheets and downloaded reports.
+# The logo is a PNG the page made itself, held as a data: URL, so it needs no second request and
+# no file to serve. The page converts whatever an admin picks (PNG, JPEG, even a photo) into a
+# small square PNG before sending it, so only one kind of image is ever stored. Both are empty
+# until an admin sets them, and the portal falls back to its own name and bus icon.
+
+function Get-Branding {
+    $brand = [ordered]@{ name = $DefaultBrand; logo = ''; updatedAt = ''; updatedBy = '' }
+    if (-not (Test-Path -LiteralPath $BrandingFile)) { return $brand }
+    $text = [System.IO.File]::ReadAllText($BrandingFile)
+    if ([string]::IsNullOrWhiteSpace($text)) { return $brand }
+    try { $b = ConvertFrom-Json $text } catch { return $brand }
+    $name = Get-CleanText $b.name $MaxBrandName
+    if ($name) { $brand.name = $name }
+    $logo = [string]$b.logo
+    # only a PNG this portal wrote: anything else is left out rather than handed to a browser
+    if ($logo -match '^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$' -and $logo.Length -le $MaxBrandLogo) {
+        $brand.logo = $logo
+    }
+    $brand.updatedAt = [string]$b.updatedAt
+    $brand.updatedBy = [string]$b.updatedBy
+    return $brand
+}
+
+# Saves { name, logo }. An empty name goes back to the portal's own; an empty logo to its bus icon.
+function Save-Branding($Body, $Admin) {
+    $name = Get-CleanText $Body.name $MaxBrandName
+    if (-not $name) { $name = $DefaultBrand }
+    $logo = [string]$Body.logo
+    if ($logo) {
+        if ($logo.Length -gt $MaxBrandLogo) { Stop-Request 400 'That logo is too big. Pick a smaller image.' }
+        if ($logo -notmatch '^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$') {
+            Stop-Request 400 'That image didn''t come through. Pick a PNG, JPEG or GIF file.'
+        }
+    }
+    Write-JsonFile $BrandingFile ([ordered]@{
+        name = $name; logo = $logo; updatedAt = Get-Stamp; updatedBy = [string]$Admin.name
+    })
+    return Get-Branding
+}
+
 function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
+    if ($Path -eq '/api/admin/branding') {
+        if ($Method -eq 'GET') { Send-Json $Res 200 (Get-Branding); return }
+        Assert-Method $Method 'PUT'
+        Send-Json $Res 200 (Save-Branding (Read-JsonBody $Req) $Admin); return
+    }
     if ($Path -eq '/api/admin/drivers') {
         if ($Method -eq 'GET') {
             $list = @(foreach ($u in (Read-JsonList $UsersFile)) { Get-DriverInfo $u })
@@ -2404,6 +2459,12 @@ function Invoke-Api($Req, $Res) {
 
     if ($path -eq '/api/login')  { Assert-Method $method 'POST'; Invoke-Login $Req $Res; return }
     if ($path -eq '/api/logout') { Assert-Method $method 'POST'; Invoke-Logout $Req $Res; return }
+    if ($path -eq '/api/branding') {
+        # the portal's name and logo: the sign-in page needs them before anyone has signed in
+        Assert-Method $method 'GET'
+        $brand = Get-Branding
+        Send-Json $Res 200 ([ordered]@{ name = $brand.name; logo = $brand.logo }); return
+    }
 
     $user = Get-SessionUser $Req
     if ($null -eq $user) { Stop-Request 401 'Your session has ended. Please sign in again.' }

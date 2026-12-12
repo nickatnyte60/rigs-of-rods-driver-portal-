@@ -90,6 +90,10 @@ The portal moved from the Neo Querétaro map to Bartlett on 6 December 2026. Rou
 
 ## Using it for real
 
+**Name and logo.** The portal calls itself **Driver Portal** until you say otherwise. Sign in as an admin and open **People → Portal settings** (`#/admin/settings`): type your district's name, choose a logo, and press Save. Both go everywhere the portal names itself — the bar at the top, the sign-in page, the browser tab and its icon, the heading on every route sheet, and the masthead of every downloaded PDF. The page shows how the tab bar and the sign-in card will look before you save.
+
+Pick any PNG, JPEG or GIF (drag it onto the page, or use **Choose an image**). The browser draws it onto a canvas and sends one square PNG of at most 256 pixels, so the file stays small, nothing the original carried with it goes along, and the server stores only one kind of image. A square logo with a transparent background looks best, because it sits on a dark bar at the top and on white paper. **Remove logo** goes back to the bus icon, and an empty name back to Driver Portal. It's kept in `data\branding.json` — one file, so it travels with your data.
+
 **People.** Sign in as an admin and use the **People** page to add drivers, mechanics (role: shop) and admins, reset passwords and remove people. Then remove the demo accounts there too (sign in as your own admin first, because you can't remove yourself).
 
 To make the first admin account from a terminal (or to reset a password if every admin is locked out):
@@ -198,6 +202,8 @@ A cell is free text up to 60 characters; the number it starts with is the bus (s
 
 **Checklists.** Edit `config\checklist.json` (pre-trip) or `config\posttrip.json` (post-trip) to add, remove or rename items. A section marked `"optional": true` gets an N/A button (as the Wheelchair lift sections have). The child check, fuel level and odometer are always part of the post-trip.
 
+**The portal's own name and logo** are in `data\branding.json`: `{ "name", "logo", "updatedAt", "updatedBy" }`. `logo` is a `data:image/png;base64,...` URL, and the server takes nothing else, so no file an admin picks is ever served back as-is. Delete the file to go back to Driver Portal and the bus icon.
+
 **Submitted inspections** are saved in `data\pretrips.json` and `data\posttrips.json`. Work orders are in `data\workorders.json`, and the buses (make, model, year, and whether they're in service) are in `data\fleet.json`. Students are in `data\students.json`, and drivers' Rode/Absent marks in `data\ridermarks.json` (one per student per run). A bus typed as just a number, like `14`, is saved as `Bus 14`, so it's the same bus everywhere.
 
 ## Put it online (Windows Server VPS)
@@ -272,6 +278,7 @@ The installer:
 | `public\trips.js`        | Extra trips: the drivers' Trips tab (sign up, standby, drop out) and the admin's Trips pages (post, change, set who drives, cancel) |
 | `public\schoolbuses.js`  | Buses by school: the board everyone sees (with the driver's bus marked, and Print) and the admin's editable board |
 | `public\handbook.js`     | The driver handbook: the page drivers read (contents, search, Print, "I've read it") and dispatch's editor |
+| `public\settings.js`     | Portal settings: the name and logo an admin sets                |
 | `public\map.js`, `public\map\` | The Bartlett map: drawing code, tiles and street data |
 | `public\roads.js`        | Finds the drive between stops along the roads            |
 | `public\directions.js`   | Reads that drive as turn-by-turn directions              |
@@ -280,7 +287,7 @@ The installer:
 | `tools\stamp-tiles.ps1`  | Stamps the map tiles so browsers load new ones after a map update |
 | `tools\convert-to-year-routes.ps1` | One-time: turns routes made day by day (with dates) into year routes |
 | `deploy\`                | Putting it online: `make-package.ps1`, `install-windows-server.ps1`, `uninstall-windows-server.ps1`, `backup-data.ps1` |
-| `data\`                  | People, year routes, day changes, the school calendar, route bids, extra trips, which buses go to which school, the driver handbook, and submitted pre-trips and post-trips (created on first run) |
+| `data\`                  | People, year routes, day changes, the school calendar, route bids, extra trips, which buses go to which school, the driver handbook, the portal's name and logo, and submitted pre-trips and post-trips (created on first run) |
 
 ## Security notes and limits
 
