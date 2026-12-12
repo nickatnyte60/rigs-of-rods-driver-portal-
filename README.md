@@ -250,9 +250,24 @@ The installer:
 
 **6. Open `https://portal.yourdistrict.org`.** The first visit can take a minute while Caddy gets the certificate. Sign in as your admin, then add your people on the People page.
 
-**Updating the portal later:** on the server, run `Stop-ScheduledTask 'Driver Portal'`. Copy the new files over `C:\DriverPortal`, but don't overwrite `data`, `backups` or `logs`. Then run `Start-ScheduledTask 'Driver Portal'`. Don't skip the stop and start: the pages update as soon as the files are copied, but the server keeps running its old code until it restarts, so new buttons fail with "The portal's server is still running an older version".
+**Updating the portal, the short way:** on the server, in an administrator PowerShell:
 
-**Which build is running:** Portal settings names it, under **This portal** - the date the package was zipped and the commit it came from, from `version.txt` beside `server.ps1`. If it isn't the build you copied over, that server doesn't have the new files. The page also compares when the server started with when its newest file was written, and says a restart is due if a file is newer. The same build line is the second line of the server's startup banner, so `Get-Content logs\server.log -Tail 20` says it too, without signing in.
+```
+cd C:\DriverPortal
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\update-from-github.ps1
+```
+
+It asks GitHub which commit `main` is on, stops if this server is already on it, downloads that
+exact commit, zips the code it is about to replace into `backups\`, stops the task, copies the new
+files in, writes `version.txt`, starts the task again and waits for the portal to answer. It never
+touches `data`, `backups` or `logs`, and in `deploy` it replaces only the `.ps1` files, so
+`caddy.exe` and your `Caddyfile` stay put. Add `-DryRun` to see what it would do first, `-Force` to
+put the same commit on again, `-Branch` for a branch other than `main`. It only adds and overwrites:
+a file dropped from the project stays until you delete it.
+
+**Updating the portal by hand:** on the server, run `Stop-ScheduledTask 'Driver Portal'`. Copy the new files over `C:\DriverPortal`, but don't overwrite `data`, `backups` or `logs`. Then run `Start-ScheduledTask 'Driver Portal'`. Don't skip the stop and start: the pages update as soon as the files are copied, but the server keeps running its old code until it restarts, so new buttons fail with "The portal's server is still running an older version".
+
+**Which build is running:** Portal settings names it, under **This portal** - a date and the short commit it came from, read from `version.txt` beside `server.ps1`. The commit is the part that identifies it: `deploy\make-package.ps1` stamps the date it zipped the folder, because a zip can hold changes that aren't committed, while `deploy\update-from-github.ps1` stamps the commit's own date, so the same commit reads the same on every server it updates. If it isn't the build you copied over, that server doesn't have the new files. The page also compares when the server started with when its newest file was written, and says a restart is due if a file is newer. The same build line is the second line of the server's startup banner, so `Get-Content logs\server.log -Tail 20` says it too, without signing in.
 
 **If something's wrong:**
 - `logs\server.log` has the portal's log, and `logs\caddy.log` has Caddy's, including certificate errors.
@@ -268,6 +283,7 @@ The installer:
 | `server.ps1`             | Web server: sign-in, sessions, routes and pre-trip API   |
 | `lib.ps1`                | Shared helpers (JSON files, password hashing)            |
 | `version.txt`            | Which build this is; written into the package, not the checkout |
+| `deploy\update-from-github.ps1` | Updates a server from GitHub in one command              |
 | `seed.ps1`               | Creates the demo data on first run                       |
 | `add-driver.ps1`         | Adds a driver or resets a password                       |
 | `config\checklist.json`  | Pre-trip inspection items                                |
