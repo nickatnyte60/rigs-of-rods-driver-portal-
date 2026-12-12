@@ -17,7 +17,9 @@
   Options
     -Branch      which branch to take (default main)
     -Repo        owner/name on GitHub
-    -TaskName    the scheduled task to stop and start (default 'Driver Portal')
+    -Name        which portal this folder is, when a server runs more than one: the name it was
+                 installed with. Leave it out for the portal installed without a name.
+    -TaskName    the scheduled task to stop and start in full, if it isn't named after the portal
     -Port        the port to check when it starts again (default: read from the task, else 8080)
     -Force       update even if this server is already on that commit
     -NoBackup    skip the zip into backups\
@@ -27,13 +29,19 @@
 param(
     [string]$Branch = 'main',
     [string]$Repo = 'nickatnyte60/rigs-of-rods-driver-portal-',
-    [string]$TaskName = 'Driver Portal',
+    [string]$Name,
+    [string]$TaskName,
     [int]$Port = 0,
     [switch]$Force,
     [switch]$NoBackup,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+# A portal's task is named after it: plain 'Driver Portal', or 'Driver Portal <Name>' for one
+# installed with a -Name. -TaskName overrides that for a task called something else entirely.
+if (-not $TaskName) {
+    $TaskName = if ($Name -and $Name.Trim()) { 'Driver Portal ' + $Name.Trim() } else { 'Driver Portal' }
+}
 $root = Split-Path -Parent $PSScriptRoot
 $versionFile = Join-Path $root 'version.txt'
 $agent = @{ 'User-Agent' = 'DriverPortal-Update' }

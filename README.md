@@ -250,6 +250,28 @@ The installer:
 
 **6. Open `https://portal.yourdistrict.org`.** The first visit can take a minute while Caddy gets the certificate. Sign in as your admin, then add your people on the People page.
 
+**More than one portal on the same server.** One Caddy holds the certificates and ports 80 and 443; behind it, as many portals as you like, each in its own folder with its own `data`, on its own port and its own domain. Point the second domain's A record at the same server, then, in an administrator PowerShell in the folder of the portal already running:
+
+```powershell
+cd C:\DriverPortal
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\new-portal.ps1 -Name Northside -Domain northside.yourdistrict.org
+```
+
+That copies the code (not the data, backups or logs) to `C:\DriverPortal-Northside`, asks you for the new portal's first admin account, puts its block in the shared `Caddyfile`, registers its tasks and starts it. Add `-DryRun` to see what it would do first, `-Demo` to start it with the demo data instead of empty, `-Path` to put it somewhere else, `-Port` to pin its local port (otherwise it takes the next free one).
+
+The portals share nothing but Caddy: separate accounts, separate routes, separate inspections, separate name and logo, separate nightly backups. A sign-in on one is not a sign-in on the other. Each copy takes about 22 MB of disk.
+
+Each portal's scheduled tasks are named after it - `Driver Portal Northside` and `Driver Portal Northside Backup`, while the first one keeps the plain `Driver Portal` - so every command below takes the name of the portal you mean:
+
+```powershell
+Stop-ScheduledTask 'Driver Portal Northside'; Start-ScheduledTask 'Driver Portal Northside'
+cd C:\DriverPortal-Northside
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\update-from-github.ps1 -Name Northside
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\uninstall-windows-server.ps1 -Name Northside
+```
+
+Updating one portal leaves the others alone, and so does removing one: the uninstaller takes out that portal's tasks and its block in the `Caddyfile` and leaves Caddy and the firewall rules for the portals still there. Caddy's task and the firewall rules go only when the last portal does.
+
 **Updating the portal, the short way:** on the server, in an administrator PowerShell:
 
 ```
@@ -272,7 +294,7 @@ a file dropped from the project stays until you delete it.
 **If something's wrong:**
 - `logs\server.log` has the portal's log, and `logs\caddy.log` has Caddy's, including certificate errors.
 - If Caddy can't get a certificate, check that the A record points at this server and that ports 80 and 443 are open at the provider.
-- `deploy\uninstall-windows-server.ps1` removes the tasks and firewall rules and leaves your data.
+- `deploy\uninstall-windows-server.ps1` removes that portal's tasks and its block in the `Caddyfile` and leaves your data. Add `-Name <name>` for a portal installed with one. It removes Caddy and the firewall rules only when no other portal is left (or with `-All`).
 - To restore a backup: stop the portal, unzip a backup from `backups\` over the `data` folder, and start it again.
 
 ## Files
@@ -305,6 +327,8 @@ a file dropped from the project stays until you delete it.
 | `public\reports.js`      | The reports themselves: inspections, work orders and buses, on paper or as a PDF |
 | `tools\stamp-tiles.ps1`  | Stamps the map tiles so browsers load new ones after a map update |
 | `tools\convert-to-year-routes.ps1` | One-time: turns routes made day by day (with dates) into year routes |
+| `deploy\new-portal.ps1`  | Opens another portal on a server that already runs one   |
+| `deploy\portal-common.ps1` | Shared by the deploy scripts: portal names and the one Caddyfile they share |
 | `deploy\`                | Putting it online: `make-package.ps1`, `install-windows-server.ps1`, `uninstall-windows-server.ps1`, `backup-data.ps1` |
 | `data\`                  | People, year routes, day changes, the school calendar, route bids, extra trips, which buses go to which school, the driver handbook, the portal's name and logo, and submitted pre-trips and post-trips (created on first run) |
 
