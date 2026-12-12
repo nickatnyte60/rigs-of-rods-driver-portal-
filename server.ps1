@@ -84,6 +84,11 @@ $DefaultBrand   = 'Driver Portal'
 $MaxBrandName   = 60
 $MaxBrandLogo   = 140000     # characters of data: URL, so about 100 KB of PNG
 
+# Which copy of the portal this is (see "build"). version.txt is written into the zip by
+# deploy\make-package.ps1; a checkout has no such file and calls itself development.
+$VersionFile = Join-Path $PSScriptRoot 'version.txt'
+$StartedAt   = Get-Date
+
 $SessionHours    = 12        # one shift
 $MaxFailedLogins = 5
 $LockoutMinutes  = 5
@@ -1818,6 +1823,57 @@ function Get-AdminHandbook {
     return $book
 }
 
+# ---------------------------------------------------------------- build
+#
+# Which copy of the portal is running. version.txt sits beside server.ps1 and holds one line: the
+# date the package was zipped and the commit it came from. deploy\make-package.ps1 writes it, so a
+# checkout has no such file and says "development".
+#
+# The pages change the moment new files are copied onto a server, but the server keeps running its
+# old code until it restarts - the reason "I copied the new files and nothing changed" happens. So
+# this also reports when the running server started and when the newest of its own files was
+# written. If a file is newer than the start, a restart is due and the portal says so.
+
+function Get-Build {
+    if (-not (Test-Path -LiteralPath $VersionFile)) { return 'development' }
+    try { $line = @(Get-Content -LiteralPath $VersionFile -TotalCount 1)[0] } catch { return 'unknown' }
+    $line = Get-CleanText $line 80
+    if ($line) { return $line }
+    return 'unknown'
+}
+
+# When the newest of the portal's own code and pages was last written. Map tiles and the data
+# folder are left out: only the code decides whether a restart is due.
+function Get-CodeWriteTime {
+    $newest = [datetime]::MinValue
+    foreach ($name in 'server.ps1', 'lib.ps1', 'seed.ps1') {
+        $f = Get-Item -LiteralPath (Join-Path $PSScriptRoot $name) -ErrorAction SilentlyContinue
+        if ($f -and $f.LastWriteTime -gt $newest) { $newest = $f.LastWriteTime }
+    }
+    foreach ($pattern in '*.js', '*.css', '*.html') {
+        foreach ($f in @(Get-ChildItem -LiteralPath $PublicDir -File -Filter $pattern -ErrorAction SilentlyContinue)) {
+            if ($f.LastWriteTime -gt $newest) { $newest = $f.LastWriteTime }
+        }
+    }
+    return $newest
+}
+
+function Get-Version {
+    $code = Get-CodeWriteTime
+    $filesAt = ''
+    $restartDue = $false
+    if ($code -gt [datetime]::MinValue) {
+        $filesAt = Get-Stamp $code
+        $restartDue = ($code -gt $StartedAt)
+    }
+    return [ordered]@{
+        build      = Get-Build
+        startedAt  = Get-Stamp $StartedAt
+        filesAt    = $filesAt
+        restartDue = $restartDue
+    }
+}
+
 # ---------------------------------------------------------------- branding
 #
 # branding.json: { name, logo, updatedAt, updatedBy }. The name goes wherever the portal names
@@ -1863,6 +1919,10 @@ function Save-Branding($Body, $Admin) {
 }
 
 function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
+    if ($Path -eq '/api/admin/version') {
+        Assert-Method $Method 'GET'
+        Send-Json $Res 200 (Get-Version); return
+    }
     if ($Path -eq '/api/admin/branding') {
         if ($Method -eq 'GET') { Send-Json $Res 200 (Get-Branding); return }
         Assert-Method $Method 'PUT'
@@ -2684,6 +2744,7 @@ try {
 
 Write-Host ''
 Write-Host "  Driver Portal is running at http://localhost:$Port/" -ForegroundColor Green
+Write-Host "  Build $(Get-Build), started $(Get-Date -Format 'ddd d MMM, HH:mm')."
 Write-Host '  Demo sign-ins are listed in README.md. Press Ctrl+C to stop.'
 Write-Host ''
 if ($Open) { Start-Process "http://localhost:$Port/" }

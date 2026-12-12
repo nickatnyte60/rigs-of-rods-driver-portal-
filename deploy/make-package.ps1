@@ -22,6 +22,28 @@ $paths = foreach ($i in $items) {
     $p = Join-Path $root $i
     if (Test-Path -LiteralPath $p) { $p } else { Write-Host "Skipping $i (not found)" -ForegroundColor Yellow }
 }
-Compress-Archive -Path $paths -DestinationPath $Out -Force
+# Which build this is: the date it was zipped and the commit it came from, on one line in
+# version.txt beside server.ps1. The server reads it and shows it on Portal settings, so you can
+# tell at a glance which copy a server is running.
+$build = Get-Date -Format 'yyyy-MM-dd HH:mm'
+$rev = ''
+$keep = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $rev = ([string](& git -C $root rev-parse --short HEAD 2>$null)).Trim()
+    if ($LASTEXITCODE -ne 0) { $rev = '' }
+} catch { $rev = '' } finally { $ErrorActionPreference = $keep }
+if ($rev) { $build = "$build  $rev" }
+
+$stampDir = Join-Path ([IO.Path]::GetTempPath()) ('DriverPortal-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Force -Path $stampDir | Out-Null
+    $versionFile = Join-Path $stampDir 'version.txt'
+    [IO.File]::WriteAllText($versionFile, $build + "`r`n")
+    Compress-Archive -Path (@($paths) + $versionFile) -DestinationPath $Out -Force
+} finally {
+    Remove-Item -LiteralPath $stampDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 $size = (Get-Item -LiteralPath $Out).Length / 1MB
 Write-Host ("Wrote {0} ({1:N1} MB){2}" -f $Out, $size, $(if ($IncludeData) { ', with your data' } else { ', without data' }))
+Write-Host "Build $build"

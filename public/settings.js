@@ -13,6 +13,10 @@
   sent as one small square PNG. So only one kind of image is ever stored, it is never bigger than
   it needs to be, and nothing the picked file carried with it (an EXIF location, a colour profile,
   a second frame) goes with it. The server keeps it as a data: URL in data\branding.json.
+
+  The page also names the build the server is running, so you can tell whether a server has the
+  files you copied onto it. The server answers that itself: the pages change as soon as they are
+  copied, but the server keeps running its old code until it restarts, and only it knows which.
 */
 
 const LOGO_STEPS = [256, 192, 144, 96];   // sizes in pixels, tried in turn until one fits
@@ -61,12 +65,20 @@ function drawLogo(img, w, h, box) {
   return c.toDataURL('image/png');
 }
 
+// To the second, unlike fmtStamp: a restart that is due can be a minute's difference, and two
+// times that read the same would make the line below look wrong.
+const fmtExact = (iso) => new Date(iso).toLocaleString(undefined,
+  { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
 const brandPreviewMark = (logo) => (logo
   ? html`<img class="brand-mark is-logo" src="${logo}" alt="" width="40" height="40">`
   : html`<span class="brand-mark">${I.bus}</span>`);
 
 async function viewAdminSettings() {
   const saved = await api('/admin/branding');
+  // Only the server knows which copy of the files it is running. A server too old to have this
+  // endpoint answers 404, which is itself the answer, so a failure here is not an error.
+  const ver = await api('/admin/version').catch(() => null);
   let name = saved.name || '';
   let logo = saved.logo || '';
 
@@ -111,7 +123,30 @@ async function viewAdminSettings() {
           <span class="muted small">${saved.updatedAt ? `Last changed by ${saved.updatedBy || 'an admin'} · ${fmtStamp(saved.updatedAt)}` : 'Not changed yet.'}</span>
           <button type="submit" class="btn btn-primary btn-lg">Save</button>
         </div>
-      </form>`,
+      </form>
+
+      <section class="card">
+        <h2 class="card-title">This portal</h2>
+        ${ver ? html`
+          <dl class="kv about-kv">
+            <div><dt>Build</dt><dd class="mono">${ver.build}</dd></div>
+            <div><dt>Running since</dt><dd>${ver.startedAt ? fmtExact(ver.startedAt) : '—'}</dd></div>
+            <div><dt>Files last changed</dt><dd>${ver.filesAt ? fmtExact(ver.filesAt) : '—'}</dd></div>
+          </dl>
+          ${ver.restartDue ? html`
+            <p class="callout callout-warn about-note">
+              <strong>This server needs a restart.</strong>
+              <span>Its files are newer than the portal that’s running, so the new ones haven’t taken effect.
+              On the server, in an administrator PowerShell: <span class="mono">Stop-ScheduledTask 'Driver Portal'</span>
+              then <span class="mono">Start-ScheduledTask 'Driver Portal'</span>.</span>
+            </p>` : ''}
+          <p class="muted small about-note">Compare the build with the one you copied over. If they don’t match, the new files aren’t on this server yet.</p>
+        ` : html`
+          <p class="callout callout-warn">
+            <strong>This server is running a build from before it could say which one.</strong>
+            <span>Copy the new files over and restart the portal, then this line will name the build.</span>
+          </p>`}
+      </section>`,
 
     mount(main) {
       const form = main.querySelector('#brand-form');

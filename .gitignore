@@ -5,3 +5,6 @@ backups/
 # Build output
 DriverPortal.zip
 *.log
+
+# written into the package by deploy\make-package.ps1, never into the checkout
+version.txt

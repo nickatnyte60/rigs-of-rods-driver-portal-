@@ -252,6 +252,8 @@ The installer:
 
 **Updating the portal later:** on the server, run `Stop-ScheduledTask 'Driver Portal'`. Copy the new files over `C:\DriverPortal`, but don't overwrite `data`, `backups` or `logs`. Then run `Start-ScheduledTask 'Driver Portal'`. Don't skip the stop and start: the pages update as soon as the files are copied, but the server keeps running its old code until it restarts, so new buttons fail with "The portal's server is still running an older version".
 
+**Which build is running:** Portal settings names it, under **This portal** - the date the package was zipped and the commit it came from, from `version.txt` beside `server.ps1`. If it isn't the build you copied over, that server doesn't have the new files. The page also compares when the server started with when its newest file was written, and says a restart is due if a file is newer. The same build line is the second line of the server's startup banner, so `Get-Content logs\server.log -Tail 20` says it too, without signing in.
+
 **If something's wrong:**
 - `logs\server.log` has the portal's log, and `logs\caddy.log` has Caddy's, including certificate errors.
 - If Caddy can't get a certificate, check that the A record points at this server and that ports 80 and 443 are open at the provider.
@@ -265,6 +267,7 @@ The installer:
 | `start.cmd`              | Double-click launcher                                    |
 | `server.ps1`             | Web server: sign-in, sessions, routes and pre-trip API   |
 | `lib.ps1`                | Shared helpers (JSON files, password hashing)            |
+| `version.txt`            | Which build this is; written into the package, not the checkout |
 | `seed.ps1`               | Creates the demo data on first run                       |
 | `add-driver.ps1`         | Adds a driver or resets a password                       |
 | `config\checklist.json`  | Pre-trip inspection items                                |
@@ -278,7 +281,7 @@ The installer:
 | `public\trips.js`        | Extra trips: the drivers' Trips tab (sign up, standby, drop out) and the admin's Trips pages (post, change, set who drives, cancel) |
 | `public\schoolbuses.js`  | Buses by school: the board everyone sees (with the driver's bus marked, and Print) and the admin's editable board |
 | `public\handbook.js`     | The driver handbook: the page drivers read (contents, search, Print, "I've read it") and dispatch's editor |
-| `public\settings.js`     | Portal settings: the name and logo an admin sets                |
+| `public\settings.js`     | Portal settings: the name and logo an admin sets, and which build is running |
 | `public\map.js`, `public\map\` | The Bartlett map: drawing code, tiles and street data |
 | `public\roads.js`        | Finds the drive between stops along the roads            |
 | `public\directions.js`   | Reads that drive as turn-by-turn directions              |
