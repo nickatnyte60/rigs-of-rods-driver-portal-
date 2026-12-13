@@ -57,6 +57,10 @@ const handbookUpdated = (book) => (book.updatedAt
   ? `Last changed ${fmtStamp(book.updatedAt)}${book.updatedBy ? ` by ${book.updatedBy}` : ''}.`
   : '');
 
+// The line under the handbook's heading, on the page drivers read, in dispatch's editor and on
+// the card that nudges a driver to read it. One place, so the three never drift apart.
+const HB_SUB = 'Company Agreed Contract - School Year 2026-2027';
+
 // Does this section mention what was typed in the search box?
 const hbMatches = (s, find) => !find || `${s.title}\n${s.body}`.toLowerCase().includes(find);
 
@@ -97,8 +101,8 @@ function handbookHomeCard(book) {
     <a class="status-card tone-plain link-card" href="#/handbook">
       <div class="status-icon">${I.book}</div>
       <div class="status-text">
-        <strong>${read ? 'The driver handbook has changed' : 'Driver handbook'}</strong>
-        <span>${read ? 'Dispatch has changed it since you read it.' : 'How this garage does things: who to call, what to do if.'}</span>
+        <strong>${read ? 'The Employee Handbook has changed' : 'Employee Handbook'}</strong>
+        <span>${read ? 'Dispatch has changed it since you read it.' : HB_SUB}</span>
       </div>
       ${I.chevron}
     </a>`;
@@ -127,14 +131,13 @@ async function viewHandbook() {
   };
 
   return {
-    title: 'Handbook',
+    title: 'Employee Handbook',
     html: html`
       <section class="page-head head-row">
         <div>
-          <h1>Driver handbook</h1>
-          <p class="muted">${book.sections.length
-            ? html`How this garage does things: who to call, what to check, what to do if. ${handbookUpdated(book)}`
-            : 'How this garage does things: who to call, what to check, what to do if.'}</p>
+          <h1>Employee Handbook</h1>
+          <p class="hb-sub">${HB_SUB}</p>
+          ${handbookUpdated(book) ? html`<p class="muted">${handbookUpdated(book)}</p>` : ''}
         </div>
         ${isAdmin ? html`<a class="btn" href="#/admin/handbook" data-print>${I.list}Edit the handbook</a>` : ''}
       </section>
@@ -243,13 +246,14 @@ async function viewAdminHandbook() {
     </section>`;
 
   return {
-    title: 'Driver handbook',
+    title: 'Employee Handbook',
     layout: 'wide',
     html: html`
       <section class="page-head head-row">
         <div>
-          <h1>Driver handbook</h1>
-          <p class="muted">What drivers see on their Handbook page: how this garage does things, who to call, what to do if.
+          <h1>Employee Handbook</h1>
+          <p class="hb-sub">${HB_SUB}</p>
+          <p class="muted">This is what drivers read on their Handbook page, heading and all.
             Changes save as you go. ${handbookUpdated(book)}</p>
         </div>
         <div class="actions">

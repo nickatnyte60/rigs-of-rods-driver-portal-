@@ -425,7 +425,7 @@ $handbook = [ordered]@{
             body = @'
 This is starter text that came with the portal's demo data. It is not your garage's policy.
 
-Dispatch can change every section on this page: open People, then Driver handbook. Write your own rules, phone numbers and forms here, and delete anything you don't use.
+Dispatch can change every section on this page: open People, then Employee Handbook. Write your own rules, phone numbers and forms here, and delete anything you don't use.
 
 When you change the handbook, drivers are asked to read it again.
 '@ },

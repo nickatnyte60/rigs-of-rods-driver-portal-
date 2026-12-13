@@ -1215,6 +1215,8 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 
 /* ---------- driver handbook ---------- */
 
+/* the line under the handbook's heading: the contract it is, not a muted aside */
+.hb-sub { margin: 0 0 .25rem; color: var(--ink-2); font-size: 1.02rem; font-weight: 600; }
 .hb-find { flex: 1 1 16rem; margin: 0; min-width: 0; }
 .hb-find input { width: 100%; }
 .hb-contents { padding: .9rem 1.1rem; }

@@ -843,7 +843,7 @@ async function viewAdminDrivers() {
         </div>
         <div class="actions">
           <a class="btn" href="#/admin/settings">${I.gear}Portal settings</a>
-          <a class="btn" href="#/admin/handbook">${I.book}Driver handbook</a>
+          <a class="btn" href="#/admin/handbook">${I.book}Employee Handbook</a>
           <a class="btn btn-primary" href="#/admin/drivers/new">${I.plus}Add person</a>
         </div>
       </section>
