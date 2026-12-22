@@ -163,6 +163,7 @@ function rosterTabs(active) {
       <a href="#/admin/roster" ${active === 'buses' ? raw('aria-current="page"') : ''}>${I.bus}Buses and drivers</a>
       <a href="#/admin/students" ${active === 'students' ? raw('aria-current="page"') : ''}>${I.riders}Students</a>
       <a href="#/admin/schools" ${active === 'schools' ? raw('aria-current="page"') : ''}>${I.list}Buses by school</a>
+      <a href="#/admin/lot" ${active === 'lot' ? raw('aria-current="page"') : ''}>${I.pin}Bus lot</a>
     </nav>`;
 }
 

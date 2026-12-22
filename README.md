@@ -64,7 +64,7 @@ The first time it runs, the server creates demo data in the `data` folder:
 | `dispatch` | `Dispatch#100` | Kim Lee, admin        | The admin pages, including the shop                                                     |
 | `shop`     | `Shop#2026`    | Sam Ortiz, mechanic   | The shop pages: 4 work orders to start with, and Bus 22 out of service waiting on a transmission |
 
-Each driver has an AM and a PM route for the school year, and a seniority date (Tom's is earlier, so he bids first). There's no school calendar yet, so they run every weekday until you set one. The last school day before the data was created has pre-trips, post-trips and rider marks, and the next two school days have notes from dispatch. There are three extra trips: a basketball game in two days that needs two drivers (Tom signed up, and it overlaps his PM run), a field trip next week with no one on it yet, and a past chess tournament that Maria drove. The **Buses by school** board has three schools: every bus but 22 goes to the high school, and the other two list their buses with the drivers. The **driver handbook** has eight starter sections (who to call, calling in sick, railroad crossings, snow days and so on) that say in the first one that they're demo text to replace; Tom has marked it read and Maria hasn't. To start over with fresh demo data, stop the server, delete the `data` folder, and start it again.
+Each driver has an AM and a PM route for the school year, and a seniority date (Tom's is earlier, so he bids first). There's no school calendar yet, so they run every weekday until you set one. The last school day before the data was created has pre-trips, post-trips and rider marks, and the next two school days have notes from dispatch. There are three extra trips: a basketball game in two days that needs two drivers (Tom signed up, and it overlaps his PM run), a field trip next week with no one on it yet, and a past chess tournament that Maria drove. The **Buses by school** board has three schools: every bus but 22 goes to the high school, and the other two list their buses with the drivers. The **bus lot** has two rows, with Bus 7 and Bus 14 parked and Bus 22 without a spot. The **driver handbook** has eight starter sections (who to call, calling in sick, railroad crossings, snow days and so on) that say in the first one that they're demo text to replace; Tom has marked it read and Maria hasn't. To start over with fresh demo data, stop the server, delete the `data` folder, and start it again.
 
 ## The map
 
@@ -153,6 +153,17 @@ Once awarded, it also has `awards` (each line's new driver, who had it before, a
 ```
 
 A cell is free text up to 60 characters; the number it starts with is the bus (so `59 Matt`, `Bus 59` and `59` are all bus 59 when a driver's bus is marked). `rev` goes up by one on every save. No file means an empty board.
+
+**Bus lot.** Which bus parks in which spot. Set it up on the admin Roster tab under **Bus lot**: the first time, it offers the two rows painted for buses behind the Schools Transportation Office on the map (20 along the back, 10 in front), or make your own rows. A row has a name, what its first spot is called (`21`, `A1`) and how many spots it has. Click a spot and type a bus number (Enter moves to the next spot), or click a bus in the list of buses without a spot and then click where it goes. A bus is only ever in one spot, so putting it somewhere else moves it. Other words work too, like `Fuel truck`. Changes save as you go. Drivers see their bus's spot on their route cards and route page, and the whole lot under **Roster > Bus lot**; the shop has it from **Buses**. The lot is kept in `data\lot.json`:
+
+```json
+{
+  "rows": [{ "name": "Front row", "first": "21", "spots": ["Bus 14", "", "Fuel truck"] }],
+  "rev": 4, "updatedAt": "2026-12-22T07:15:00-05:00", "updatedBy": "Kim Lee"
+}
+```
+
+A bus deleted from the fleet leaves its spot empty. No file means no lot yet.
 
 **Employee Handbook.** Write it on the admin **People** page under **Employee Handbook**. It's kept in `data\handbook.json`:
 
@@ -319,6 +330,7 @@ a file dropped from the project stays until you delete it.
 | `public\overlap.js`      | The admin's overlap check: every line on the map, and where they share stops or streets |
 | `public\trips.js`        | Extra trips: the drivers' Trips tab (sign up, standby, drop out) and the admin's Trips pages (post, change, set who drives, cancel) |
 | `public\schoolbuses.js`  | Buses by school: the board everyone sees (with the driver's bus marked, and Print) and the admin's editable board |
+| `public\lot.js`          | The bus lot: the page everyone sees (with the driver's spot marked, and Print) and dispatch's page for assigning spots |
 | `public\handbook.js`     | The driver handbook: the page drivers read (contents, search, Print, "I've read it") and dispatch's editor |
 | `public\settings.js`     | Portal settings: the name and logo an admin sets, and which build is running |
 | `public\map.js`, `public\map\` | The Bartlett map: drawing code, tiles and street data |

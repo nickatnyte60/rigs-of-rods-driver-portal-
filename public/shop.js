@@ -445,6 +445,7 @@ async function viewShopBuses() {
           </div>
           <div class="head-actions">
             ${fleet.length ? reportBtns('PDF') : ''}
+            <a class="btn" href="#/lot">${I.pin}Bus lot</a>
             <a class="btn btn-primary" href="#/shop/buses/new">${I.plus}Add bus</a>
           </div>
         </section>

@@ -415,6 +415,20 @@ $schoolBuses = [ordered]@{
     rev = 1; updatedAt = Get-SeedStamp 5 '15:10'; updatedBy = 'Kim Lee'
 }
 
+# ---------- the bus lot ----------
+# The two rows painted for buses behind the Schools Transportation Office. Bus 22, out of service,
+# has no spot yet.
+$backRow = @('') * 20
+$backRow[2] = 'Bus 7'
+$backRow[3] = 'Bus 14'
+$lot = [ordered]@{
+    rows = @(
+        [ordered]@{ name = 'Back row'; first = '1'; spots = $backRow },
+        [ordered]@{ name = 'Front row'; first = '21'; spots = @('') * 10 }
+    )
+    rev = 1; updatedAt = Get-SeedStamp 5 '15:20'; updatedBy = 'Kim Lee'
+}
+
 # ---------- the driver handbook ----------
 # Starter text, so the Handbook page isn't empty in the demo. The first section says so, because
 # dispatch is meant to replace all of it with the garage's own rules.
@@ -498,6 +512,7 @@ $handbookRead = @(
 
 Write-JsonFile (Join-Path $DataDir 'users.json') $users
 Write-JsonFile (Join-Path $DataDir 'schoolbuses.json') $schoolBuses
+Write-JsonFile (Join-Path $DataDir 'lot.json') $lot
 Write-JsonFile (Join-Path $DataDir 'handbook.json') $handbook
 Write-JsonFile (Join-Path $DataDir 'handbook-read.json') $handbookRead
 Write-JsonFile (Join-Path $DataDir 'trips.json') $trips

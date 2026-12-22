@@ -71,6 +71,10 @@ $MaxTripBuses   = 20         # the most buses one trip can have
 # The school buses board: which buses go to which school (see "school buses board" below).
 $SchoolBusesFile = Join-Path $DataDir 'schoolbuses.json'
 $MaxBoardSchools = 20
+# The bus lot: which bus parks in which spot (see "bus lot" below).
+$LotFile         = Join-Path $DataDir 'lot.json'
+$MaxLotRows      = 20
+$MaxLotSpots     = 100       # spots in one row
 $MaxBoardCells   = 100       # buses in one school's column
 
 # The driver handbook: what dispatch writes and drivers read (see "driver handbook" below).
@@ -1808,6 +1812,78 @@ function Save-SchoolBoard($Body, $Admin) {
     return Get-SchoolBoard
 }
 
+# ---------------------------------------------------------------- bus lot
+
+# Which bus parks in which spot. The lot is rows of numbered spots: first is what a row's first
+# spot is called and the rest count up from it. A spot holds a bus by its fleet name, other words
+# ("Fuel truck"), or nothing.
+#
+# lot.json: { rows: [{ name, first: "21", spots: ["Bus 14", ""] }], rev, updatedAt, updatedBy }
+#   rev goes up by one on every save
+
+function Get-Lot {
+    $lot = [ordered]@{ rows = @(); rev = 0; updatedAt = ''; updatedBy = '' }
+    if (-not (Test-Path -LiteralPath $LotFile)) { return $lot }
+    $text = [System.IO.File]::ReadAllText($LotFile)
+    if ([string]::IsNullOrWhiteSpace($text)) { return $lot }
+    $l = ConvertFrom-Json $text
+    $lot.rows = @(foreach ($r in (ConvertTo-List $l.rows)) {
+        if ($null -eq $r) { continue }
+        $spots = Get-Strings $r.spots
+        [ordered]@{ name = [string]$r.name; first = [string]$r.first; spots = @($spots) }
+    })
+    $lot.rev = [int](ConvertTo-Number $l.rev)
+    $lot.updatedAt = [string]$l.updatedAt
+    if ($l.updatedAt -is [datetime]) { $lot.updatedAt = Get-Stamp $l.updatedAt }
+    $lot.updatedBy = [string]$l.updatedBy
+    return $lot
+}
+
+# Saves the whole lot: { rows: [{ name, first, spots }], rev }. rev is the lot's rev when the page
+# loaded it (or last saved it), so two people can't overwrite each other.
+function Save-Lot($Body, $Admin) {
+    $old = Get-Lot
+    if ($null -ne $Body.rev -and [int](ConvertTo-Number $Body.rev) -ne $old.rev) {
+        Stop-Request 409 'Someone else changed the lot since you opened it. Reload the page to see their changes, then make yours again.'
+    }
+    $raw = ConvertTo-List $Body.rows
+    if ($raw.Count -gt $MaxLotRows) { Stop-Request 400 "The lot can have at most $MaxLotRows rows." }
+    $parked = @{}
+    $rows = New-Object System.Collections.ArrayList
+    foreach ($r in $raw) {
+        if ($null -eq $r) { continue }
+        $name = Get-CleanText $r.name 40
+        if (-not $name) { Stop-Request 400 'Give every row a name.' }
+        $first = Get-CleanText $r.first 8
+        if (-not $first) { $first = '1' }
+        $spots = New-Object System.Collections.ArrayList
+        foreach ($s in (ConvertTo-List $r.spots)) {
+            $bus = ConvertTo-BusName (Get-CleanText $s 30)
+            if ($bus -match '^Bus \d') {
+                $key = $bus.ToLowerInvariant()
+                if ($parked.ContainsKey($key)) { Stop-Request 400 "$bus is in two spots." }
+                $parked[$key] = $true
+            }
+            [void]$spots.Add($bus)
+        }
+        if ($spots.Count -lt 1 -or $spots.Count -gt $MaxLotSpots) { Stop-Request 400 "${name}: a row has 1 to $MaxLotSpots spots." }
+        [void]$rows.Add([ordered]@{ name = $name; first = $first; spots = @($spots) })
+    }
+    Write-JsonFile $LotFile ([ordered]@{ rows = @($rows); rev = $old.rev + 1; updatedAt = Get-Stamp; updatedBy = [string]$Admin.name })
+    return Get-Lot
+}
+
+# A bus deleted from the fleet leaves its spot empty.
+function Clear-LotBus([string]$Bus, $User) {
+    $lot = Get-Lot
+    $found = $false
+    foreach ($r in $lot.rows) {
+        for ($i = 0; $i -lt $r.spots.Count; $i++) { if ($r.spots[$i] -eq $Bus) { $r.spots[$i] = ''; $found = $true } }
+    }
+    if (-not $found) { return }
+    Write-JsonFile $LotFile ([ordered]@{ rows = @($lot.rows); rev = $lot.rev + 1; updatedAt = Get-Stamp; updatedBy = [string]$User.name })
+}
+
 # ---------------------------------------------------------------- driver handbook
 
 # The garage's handbook: the rules, phone numbers and what-to-do-if that drivers look up on the
@@ -2095,6 +2171,11 @@ function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
         # the school buses board: PUT saves it all (everyone reads it at /api/schoolbuses)
         Assert-Method $Method 'PUT'
         Send-Json $Res 200 (Save-SchoolBoard (Read-JsonBody $Req) $Admin); return
+    }
+    if ($Path -eq '/api/admin/lot') {
+        # the bus lot: PUT saves it all (everyone reads it at /api/lot)
+        Assert-Method $Method 'PUT'
+        Send-Json $Res 200 (Save-Lot (Read-JsonBody $Req) $Admin); return
     }
     if ($Path -eq '/api/admin/trips') {
         # extra trips: GET every trip, POST posts one
@@ -2561,6 +2642,7 @@ function Remove-Bus($Body, $User) {
     Set-Prop $rec 'removedAt' (Get-Stamp)
     Set-Prop $rec 'removedBy' $User.name
     Write-JsonFile $FleetFile $all
+    Clear-LotBus $bus $User
     return [ordered]@{ bus = $bus; removed = $true; openOrders = $known.openOrders }
 }
 
@@ -2700,6 +2782,11 @@ function Invoke-Api($Req, $Res) {
         # which buses go to which school, for everyone
         Assert-Method $method 'GET'
         Send-Json $Res 200 (Get-SchoolBoard); return
+    }
+    if ($path -eq '/api/lot') {
+        # which bus parks in which spot, for everyone
+        Assert-Method $method 'GET'
+        Send-Json $Res 200 (Get-Lot); return
     }
     if ($path -eq '/api/trips') {
         # extra trips for drivers: open for sign-up, theirs, and the ones they drove lately

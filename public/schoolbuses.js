@@ -43,12 +43,13 @@ function boardUpdated(board) {
   return board.updatedAt ? `Last changed ${fmtStamp(board.updatedAt)}${board.updatedBy ? ` by ${board.updatedBy}` : ''}.` : '';
 }
 
-// The drivers' Roster tab has two pages: their riders and this board.
+// The drivers' Roster tab has three pages: their riders, this board and the bus lot (lot.js).
 function driverRosterTabs(active) {
   return html`
     <nav class="seg seg-links" aria-label="Roster">
       <a href="#/roster" ${active === 'riders' ? raw('aria-current="page"') : ''}>${I.riders}Rider roster</a>
       <a href="#/schools" ${active === 'schools' ? raw('aria-current="page"') : ''}>${I.bus}Buses by school</a>
+      <a href="#/lot" ${active === 'lot' ? raw('aria-current="page"') : ''}>${I.pin}Bus lot</a>
     </nav>`;
 }
 

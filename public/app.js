@@ -563,6 +563,15 @@ function pretripStatusCard(pt) {
 const isCovering = (r) => Boolean(r.usual && r.usual.username && r.username && r.username !== r.usual.username);
 const onSpareBus = (r) => Boolean(r.usual && r.usual.vehicle && r.vehicle !== r.usual.vehicle);
 
+// Which lot spot each bus parks in (lot.js): "bus 14" -> "12". Pages that name a driver's bus load
+// it first; without it (no lot set up, or it couldn't be read) they just leave the spot out.
+let lotSpots = new Map();
+function setLotSpots(lot) {
+  lotSpots = new Map(lot.rows.flatMap((row) => row.spots.map((bus, i) => [bus.toLowerCase(), lotSpotName(row.first, i)]).filter(([bus]) => bus)));
+}
+const loadLotSpots = () => api('/lot').then(setLotSpots, () => {});
+const lotSpotOf = (bus) => lotSpots.get(String(bus || '').toLowerCase()) || '';
+
 function routeCard(r) {
   const status = routeStatus(r.date);
   return html`
@@ -577,7 +586,7 @@ function routeCard(r) {
       ${r.school ? html`<p class="route-school">${r.run === 'PM' ? 'From' : 'To'} ${r.school}</p>` : ''}
       <div class="meta">
         <span>${I.clock}Report ${fmtTime(r.reportTime)}</span>
-        <span>${I.bus}${equipment(r)}${onSpareBus(r) ? ` (instead of ${r.usual.vehicle})` : ''}</span>
+        <span>${I.bus}${equipment(r)}${onSpareBus(r) ? ` (instead of ${r.usual.vehicle})` : ''}${lotSpotOf(r.vehicle) ? ` · lot spot ${lotSpotOf(r.vehicle)}` : ''}</span>
         <span>${I.pin}${plural(r.stopCount, 'stop')}${r.riders ? ` · ${plural(r.riders, 'rider')}` : ''}</span>
       </div>
       ${r.dayNote ? html`<p class="day-note">${status === 'today' ? 'Today' : 'This day'}: ${r.dayNote}</p>` : ''}
@@ -753,7 +762,7 @@ function busOutCards(buses, fleet) {
 
 async function viewHome() {
   const [routes, pretrips, posttrips, fleet, cal, bid, trips, book] = await Promise.all([
-    api('/routes'), api('/pretrips'), api('/posttrips'), api('/fleet'), api('/calendar'), api('/bid'), api('/trips'), api('/handbook'),
+    api('/routes'), api('/pretrips'), api('/posttrips'), api('/fleet'), api('/calendar'), api('/bid'), api('/trips'), api('/handbook'), loadLotSpots(),
   ]);
   const todays = routes.filter((r) => r.date === state.today);
   const next = routes.find((r) => r.date > state.today);
@@ -792,7 +801,7 @@ async function viewHome() {
 // The driver's runs: today's as cards, then the next two weeks and the past week day by day.
 // Their routes run every school day, so the lists are mostly the same routes each day.
 async function viewRoutes() {
-  const [routes, cal, bid] = await Promise.all([api('/routes'), api('/calendar'), api('/bid')]);
+  const [routes, cal, bid] = await Promise.all([api('/routes'), api('/calendar'), api('/bid'), loadLotSpots()]);
   const today = state.today;
   const todays = routes.filter((r) => r.date === today);
   const noSchool = noSchoolReason(cal, today);
@@ -1126,7 +1135,7 @@ function stopItem(s, i, roster) {
 async function viewRoute(id) {
   const [r, pretrips, posttrips, mapData, rosterData, fleet] = await Promise.all([
     api('/routes/' + encodeURIComponent(id)), api('/pretrips'), api('/posttrips'), NQMap.load(),
-    api('/roster/run/' + encodeURIComponent(id)), api('/fleet'),
+    api('/roster/run/' + encodeURIComponent(id)), api('/fleet'), loadLotSpots(),
   ]);
   const bus = fleet.find((b) => b.bus === r.vehicle);
   const post = postsByRun(posttrips).get(r.id);
@@ -1184,7 +1193,7 @@ async function viewRoute(id) {
         <div class="fact"><span>Report</span><strong>${fmtTime(r.reportTime)}</strong></div>
         <div class="fact"><span>Depart</span><strong>${fmtTime(r.departTime)}</strong></div>
         <div class="fact"><span>${finishLabel}</span><strong>${fmtTime(r.endTime) || '—'}</strong></div>
-        <div class="fact"><span>Bus</span><strong>${r.vehicle}</strong>${busLabel(bus) ? html`<em class="fact-sub">${busLabel(bus)}</em>` : ''}</div>
+        <div class="fact"><span>Bus</span><strong>${r.vehicle}</strong>${busLabel(bus) ? html`<em class="fact-sub">${busLabel(bus)}</em>` : ''}${lotSpotOf(r.vehicle) ? html`<a class="fact-sub" href="#/lot">Lot spot ${lotSpotOf(r.vehicle)}</a>` : ''}</div>
         <div class="fact"><span>Riders</span><strong>${riders} on ${plural(street.length, 'stop')}</strong></div>
         <div class="fact"><span>Distance</span><strong id="route-dist">about ${fmtMiles(r.estMiles)} mi</strong></div>
       </section>
