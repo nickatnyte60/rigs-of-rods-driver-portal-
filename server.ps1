@@ -66,6 +66,7 @@ $MaxBidDays     = 120        # the longest bidding can stay open
 $TripsFile      = Join-Path $DataDir 'trips.json'
 $MaxTripDrivers = 20         # the most drivers one trip can need
 $MaxTripSignups = 50         # drivers on a trip and on its standby list together
+$MaxTripBuses   = 20         # the most buses one trip can have
 
 # The school buses board: which buses go to which school (see "school buses board" below).
 $SchoolBusesFile = Join-Path $DataDir 'schoolbuses.json'
@@ -1310,10 +1311,12 @@ function Grant-BidAwards($Body, $Admin) {
 # changes who drives. Dispatch can add, remove and reorder drivers at any time.
 #
 # trips.json: [{ id, title, destination, pickup, date, reportTime, departTime, returnTime,
-#   drivers, closesAt, notes, status: open|cancelled, createdAt, createdBy, updatedAt, updatedBy,
+#   drivers, buses: ["Bus 14"], closesAt, notes, status: open|cancelled, createdAt, createdBy, updatedAt, updatedBy,
 #   cancelledAt, cancelledBy, signups: [{ username, at, by }] }]
 # signups is in order: the first `drivers` of them drive and the rest are on standby. by is
 # empty when the driver signed up themselves, or the name of who in dispatch added them.
+# buses are the ones dispatch put on the trip, by fleet name. They belong to the trip, not to a
+# driver: who drives can change up to the day.
 
 # "06:45" -> 405 (minutes after midnight), or $null.
 function ConvertTo-Minutes([string]$Hhmm) {
@@ -1363,15 +1366,16 @@ function Test-TripSignedUp($Trip, [string]$Username) {
 
 # What else a driver has while a trip is on: their runs that day (after day changes) and other
 # trips they signed up for. Each is { kind: route|trip, name, from, to }. $Ctx.DayRuns keeps each
-# day's runs once they're read.
-function Get-TripConflicts($Trip, [string]$Username, $Ctx) {
+# day's runs once they're read. With -Bus it is what else that bus has, whoever drives it.
+function Get-TripConflicts($Trip, [string]$Username, $Ctx, [string]$Bus) {
     $out = New-Object System.Collections.ArrayList
     $w = Get-TripWindow $Trip
     if ($null -eq $w.From) { return ,$out }
     $day = [string]$Trip.date
     if (-not $Ctx.DayRuns.ContainsKey($day)) { $Ctx.DayRuns[$day] = Get-Runs $day $day '' }
     foreach ($r in $Ctx.DayRuns[$day]) {
-        if ($r.username -ne $Username) { continue }
+        if ($Bus) { if ((ConvertTo-BusName ([string]$r.vehicle)) -ne $Bus) { continue } }
+        elseif ($r.username -ne $Username) { continue }
         $a = ConvertTo-Minutes ([string]$r.reportTime)
         if ($null -eq $a) { $a = ConvertTo-Minutes ([string]$r.departTime) }
         $b = ConvertTo-Minutes ([string]$r.endTime)
@@ -1382,7 +1386,8 @@ function Get-TripConflicts($Trip, [string]$Username, $Ctx) {
     }
     foreach ($t in $Ctx.All) {
         if ($t.id -eq $Trip.id -or $t.status -eq 'cancelled' -or [string]$t.date -ne $day) { continue }
-        if (-not (Test-TripSignedUp $t $Username)) { continue }
+        if ($Bus) { if ((Get-Strings $t.buses) -notcontains $Bus) { continue } }
+        elseif (-not (Test-TripSignedUp $t $Username)) { continue }
         $o = Get-TripWindow $t
         if ($null -ne $o.From -and $o.From -lt $w.To -and $o.To -gt $w.From) {
             [void]$out.Add([ordered]@{ kind = 'trip'; name = [string]$t.title; from = [string]$t.departTime; to = [string]$t.returnTime })
@@ -1399,7 +1404,44 @@ function New-TripContext($All) {
         $names[[string]$u.username] = [string]$u.name
         if ((Get-Role $u) -eq 'driver') { $isDriver[[string]$u.username] = $true }
     }
-    return @{ Names = $names; IsDriver = $isDriver; All = $All; DayRuns = @{} }
+    return @{ Names = $names; IsDriver = $isDriver; All = $All; DayRuns = @{}; Fleet = $null }
+}
+
+# One bus as dispatch sees it for a trip: is it in service, and what else it has on at the time.
+# inFleet is false for a bus that was deleted after it was put on the trip.
+function Get-TripBus($Trip, [string]$Bus, $Ctx) {
+    if ($null -eq $Ctx.Fleet) {
+        $Ctx.Fleet = [ordered]@{}
+        foreach ($b in (Get-Fleet)) { $Ctx.Fleet[([string]$b.bus).ToLowerInvariant()] = $b }
+    }
+    $f = $Ctx.Fleet[$Bus.ToLowerInvariant()]
+    $out = [ordered]@{ bus = $Bus; inFleet = ($null -ne $f); inService = $true; reason = ''; spare = $false; conflicts = @() }
+    if ($f) {
+        $out.bus = [string]$f.bus
+        $out.inService = [bool]$f.inService
+        if (-not $f.inService) { $out.reason = [string]$f.reason }
+        $out.spare = ([string]$f.use -eq 'spare')
+    }
+    $c = Get-TripConflicts $Trip '' $Ctx $Bus
+    $out.conflicts = @($c)
+    return $out
+}
+
+# Every bus in the fleet, for a trip on this day at these times, for the trip form to pick from:
+# ?date=&reportTime=&departTime=&returnTime=&id= (id is the trip being changed, so a bus isn't
+# busy with the trip it's already on). With no day or time yet, no bus is busy.
+function Get-TripBusChoices($Query) {
+    $all = Read-JsonList $TripsFile
+    $ctx = New-TripContext $all
+    $date = Get-CleanText $Query['date'] 10
+    $draft = [pscustomobject]@{
+        id = Get-CleanText $Query['id'] 9; date = $date
+        reportTime = Get-CleanText $Query['reportTime'] 5; departTime = Get-CleanText $Query['departTime'] 5
+        returnTime = Get-CleanText $Query['returnTime'] 5
+    }
+    if (-not (ConvertTo-Day $date)) { $draft.reportTime = ''; $draft.departTime = '' }
+    $list = @(foreach ($b in (Get-Fleet)) { Get-TripBus $draft ([string]$b.bus) $ctx })
+    return [ordered]@{ buses = $list }
 }
 
 # A trip for the pages: its fields, state, when sign-up ends, and its sign-ups in order, each
@@ -1434,6 +1476,14 @@ function Get-TripInfo($Trip, $Ctx, [string]$Me) {
     $out.filled = [math]::Min($signups.Count, $need)
     $out.standby = [math]::Max(0, $signups.Count - $need)
     $out.signups = @($signups)
+    $buses = Get-Strings $Trip.buses
+    $out.buses = @($buses)
+    # dispatch also gets how each bus stands, while the trip is still to come
+    if (-not $Me) {
+        $status = @()
+        if ($live) { $status = @(foreach ($b in $buses) { Get-TripBus $Trip $b $Ctx }) }
+        $out.busStatus = $status
+    }
     return $out
 }
 
@@ -1516,7 +1566,8 @@ function Set-TripSignup([string]$Id, $User, [bool]$On) {
 }
 
 # Checks a trip from the page: { title, destination, pickup, date, reportTime, departTime,
-# returnTime, drivers, closesAt, notes }. $Old is the trip being changed, or $null for a new one.
+# returnTime, drivers, buses, closesAt, notes }. $Old is the trip being changed, or $null for a new
+# one. A page that doesn't send buses leaves the trip's buses as they are.
 function ConvertTo-TripFields($Body, $Old) {
     $title = Get-CleanText $Body.title 80
     if (-not $title) { Stop-Request 400 'Say who the trip is for, like "BHS Varsity Basketball".' }
@@ -1538,6 +1589,23 @@ function ConvertTo-TripFields($Body, $Old) {
     if (-not $Old -and $start -le (Get-Date)) { Stop-Request 400 'That trip would have left already. Check the day and time.' }
     $n = ConvertTo-Number $Body.drivers
     if ($null -eq $n -or $n -ne [math]::Floor($n) -or $n -lt 1 -or $n -gt $MaxTripDrivers) { Stop-Request 400 "Drivers needed is a number from 1 to $MaxTripDrivers." }
+    $buses = New-Object System.Collections.ArrayList
+    $had = New-Object System.Collections.ArrayList
+    if ($Old) { $had = Get-Strings $Old.buses }
+    if ($null -eq $Body.buses) {
+        $buses = $had
+    } else {
+        $fleet = @(Get-Fleet | ForEach-Object { $_ })
+        foreach ($x in (ConvertTo-List $Body.buses)) {
+            $bus = ConvertTo-BusName (Get-CleanText $x 20)
+            if (-not $bus) { continue }
+            $known = @($fleet | Where-Object { $_.bus -eq $bus })
+            if ($known.Count) { $bus = [string]$known[0].bus }
+            elseif ($had -notcontains $bus) { Stop-Request 400 "$bus isn't in the fleet." }
+            if ($buses -notcontains $bus) { [void]$buses.Add($bus) }
+        }
+        if ($buses.Count -gt $MaxTripBuses) { Stop-Request 400 "A trip can have at most $MaxTripBuses buses." }
+    }
     $closesAt = ''
     $rawClose = Get-CleanText $Body.closesAt 40
     if ($rawClose) {
@@ -1551,7 +1619,7 @@ function ConvertTo-TripFields($Body, $Old) {
     return [ordered]@{
         title = $title; destination = $destination; pickup = Get-CleanText $Body.pickup 120; date = $date
         reportTime = $report; departTime = $depart; returnTime = $back; drivers = [int]$n
-        closesAt = $closesAt; notes = Get-CleanText $Body.notes 600
+        buses = @($buses); closesAt = $closesAt; notes = Get-CleanText $Body.notes 600
     }
 }
 
@@ -2014,6 +2082,11 @@ function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
         Assert-Method $Method 'GET'
         Send-Json $Res 200 (Get-AdminTrips); return
     }
+    if ($Path -eq '/api/admin/trips/buses') {
+        # the fleet for a trip's day and times: which buses are free, busy or out of service
+        Assert-Method $Method 'GET'
+        Send-Json $Res 200 (Get-TripBusChoices $Req.QueryString); return
+    }
     if ($Path -match '^/api/admin/trips/(TR-[0-9A-F]{6})$') {
         # one trip: GET it, PUT changes it, DELETE cancels it (it's kept, and drivers see it)
         $id = $Matches[1]
@@ -2414,8 +2487,8 @@ function Save-BusDetails($Body) {
 
 # Deletes a bus from the fleet. Its past runs, inspections and work orders keep its number,
 # so the fleet record stays, marked removed, and the bus drops out of every bus list.
-# A bus that is still the usual bus on a route, or is booked for a day from today on, can't be
-# deleted: move those to another bus first.
+# A bus that is still the usual bus on a route, or is booked for a day or a trip from today on,
+# can't be deleted: move those to another bus first.
 function Remove-Bus($Body, $User) {
     $bus = ConvertTo-BusName (Get-CleanText $Body.bus 20)
     if (-not $bus) { Stop-Request 400 'Say which bus to delete.' }
@@ -2450,6 +2523,12 @@ function Remove-Bus($Body, $User) {
         $them = 'them'
         if ($days.Count -eq 1) { $them = 'it' }
         Stop-Request 409 "$bus still has $what from today on. Move $them to another bus first."
+    }
+    $trips = @((Read-JsonList $TripsFile) | Where-Object { $_.status -ne 'cancelled' -and [string]$_.date -ge $today -and (Get-Strings $_.buses) -contains $bus } |
+        Sort-Object date | ForEach-Object { [string]$_.title })
+    if ($trips.Count -gt 0) {
+        $what = & $show $trips 'a trip' "$($trips.Count) trips"
+        Stop-Request 409 "$bus is on $what. Take it off first."
     }
     $all = Read-JsonList $FleetFile
     $rec = $null

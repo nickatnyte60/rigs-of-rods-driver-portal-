@@ -1160,6 +1160,10 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 .trip-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .trip-times, .trip-form fieldset > .field { margin-top: .9rem; }
 .trip-times .field { align-content: start; }
+.trip-buses .pick-list { margin: 0 0 .5rem; }
+.trip-buses .add-driver { margin: 0; }
+.trip-buses .select { width: auto; }
+.trip-bus-icon { flex: none; display: grid; color: var(--ink-2); }
 .trip-drivers .pick-row.is-standby { background: transparent; border-style: dashed; }
 .trip-drivers .pick-row.is-standby .pick-rank { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
 .trip-drivers .pick-main .usual { margin-top: .1rem; }

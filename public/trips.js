@@ -14,11 +14,13 @@
   After that only dispatch changes who drives.
 
   A trip from the server: { id, title, destination, pickup, date, reportTime, departTime,
-  returnTime, drivers (how many it needs), closesAt (what dispatch set, or ''), signupEnds, notes,
+  returnTime, drivers (how many it needs), buses (['Bus 14'], the ones dispatch put on it),
+  closesAt (what dispatch set, or ''), signupEnds, notes,
   state: open|closed|past|cancelled, filled, standby, ... }. Dispatch also gets signups:
   [{ username, name, at, by, place, driving, conflicts }]; a driver gets names (who's driving),
   mine (driving|standby|''), standbyPlace and their own conflicts. A conflict is something else
-  on at the same time: { kind: route|trip, name, from, to }.
+  on at the same time: { kind: route|trip, name, from, to }. Dispatch gets busStatus too, how each
+  of the trip's buses stands: { bus, inFleet, inService, reason, spare, conflicts }.
 */
 
 /* ---------------------------------------------------------------- shared */
@@ -52,6 +54,7 @@ function tripConflictText(c, own = true) {
 const tripConflicts = (cs, own) => cs.map((c) => tripConflictText(c, own)).join(' and ');
 const tripNeeds = (t) => Math.max(0, t.drivers - t.filled);
 const tripLive = (t) => t.state === 'open' || t.state === 'closed';
+const tripBuses = (t) => (t.buses || []).join(', ');
 
 // How full a trip is, as a chip.
 function tripFillChip(t) {
@@ -96,10 +99,11 @@ function tripCard(t) {
       <div class="meta">
         <span>${I.clock}${tripTimes(t)}${length ? ` · ${length}` : ''}</span>
         ${t.pickup ? html`<span>${I.pin}Pick up at ${t.pickup}</span>` : ''}
+        ${tripBuses(t) ? html`<span>${I.bus}${tripBuses(t)}</span>` : ''}
         <span>${I.riders}${who}</span>
       </div>
       ${t.notes ? html`<p class="note trip-note">${t.notes}</p>` : ''}
-      ${changed ? html`<p class="usual">Dispatch changed this trip ${fmtStamp(t.updatedAt)}, after you signed up. Check the times.</p>` : ''}
+      ${changed ? html`<p class="usual">Dispatch changed this trip ${fmtStamp(t.updatedAt)}, after you signed up. Check the times and the bus.</p>` : ''}
       ${t.conflicts.length && !cancelled ? html`
         <p class="trip-warn">${I.alert}<span>Overlaps ${tripConflicts(t.conflicts)}. ${t.mine ? 'Make sure dispatch has it covered.' : 'Dispatch would need to cover it if you sign up.'}</span></p>` : ''}
       ${foot || action ? html`<div class="trip-foot"><span class="muted small">${foot}</span>${action}</div>` : ''}
@@ -118,7 +122,7 @@ function tripHomeCards(data) {
     cards.push(html`
       <a class="status-card tone-plain link-card" href="#/trips">
         <div class="status-icon">${I.trip}</div>
-        <div class="status-text"><strong>Your trip ${d === 0 ? 'today' : d === 1 ? 'tomorrow' : `on ${fmtDay(next.date)}`}: ${next.title}</strong><span>${tripTimes(next)} · to ${next.destination}</span></div>
+        <div class="status-text"><strong>Your trip ${d === 0 ? 'today' : d === 1 ? 'tomorrow' : `on ${fmtDay(next.date)}`}: ${next.title}</strong><span>${tripTimes(next)} · to ${next.destination}${tripBuses(next) ? ` · ${tripBuses(next)}` : ''}</span></div>
         ${I.chevron}
       </a>`);
   }
@@ -171,7 +175,7 @@ async function viewTrips() {
               <tbody>${drove.map((t) => html`
                 <tr>
                   <td class="nowrap">${fmtLongDay(t.date)}</td>
-                  <td><strong>${t.title}</strong><div class="muted small">To ${t.destination}</div></td>
+                  <td><strong>${t.title}</strong><div class="muted small">To ${t.destination}${tripBuses(t) ? ` · ${tripBuses(t)}` : ''}</div></td>
                   <td class="small">${tripTimes(t)}${tripLength(t) ? html`<div class="muted">${tripLength(t)}</div>` : ''}</td>
                 </tr>`)}
               </tbody>
@@ -233,6 +237,24 @@ function tripDriversCell(t) {
     <div class="chips trip-chips">${tripFillChip(t)}${clash.map((s) => html`<span class="chip chip-bad" title="${tripConflicts(s.conflicts, false)}">Overlap: ${s.name}</span>`)}</div>`;
 }
 
+// a trip's buses, with a red chip for any that is out of service or busy at the time
+function tripBusesCell(t) {
+  if (!tripBuses(t)) return html`<span class="muted">—</span>`;
+  const bad = (t.busStatus || []).filter((b) => tripBusProblem(b));
+  return html`
+    <div>${tripBuses(t)}</div>
+    ${bad.length ? html`<div class="chips trip-chips">${bad.map((b) => html`<span class="chip chip-bad" title="${tripBusProblem(b)}">${!b.inFleet ? 'Not in the fleet' : !b.inService ? 'Out of service' : 'Overlap'}: ${b.bus}</span>`)}</div>` : ''}`;
+}
+
+// What is wrong with putting a bus on a trip, or ''.
+function tripBusProblem(b) {
+  return [
+    !b.inFleet && 'No longer in the fleet',
+    !b.inService && `Out of service${b.reason ? `: ${b.reason}` : ''}`,
+    b.conflicts.length && `Overlaps ${tripConflicts(b.conflicts, false)}`,
+  ].filter(Boolean).join('. ');
+}
+
 async function viewAdminTrips() {
   const { trips } = await api('/admin/trips');
   const upcoming = trips.filter(tripLive);
@@ -263,7 +285,7 @@ async function viewAdminTrips() {
       ${upcoming.length ? html`
         <div class="table-wrap card card-flush">
           <table class="table trip-table">
-            <thead><tr><th>Day</th><th>Trip</th><th>Times</th><th>Drivers</th><th>Sign-up</th><th></th></tr></thead>
+            <thead><tr><th>Day</th><th>Trip</th><th>Times</th><th>Drivers</th><th>Buses</th><th>Sign-up</th><th></th></tr></thead>
             <tbody>
               ${upcoming.map((t) => html`
                 <tr>
@@ -271,6 +293,7 @@ async function viewAdminTrips() {
                   <td><a href="#/admin/trips/${t.id}"><strong>${t.title}</strong></a><div class="muted small">To ${t.destination}</div></td>
                   <td class="small">${tripTimes(t)}</td>
                   <td>${tripDriversCell(t)}</td>
+                  <td>${tripBusesCell(t)}</td>
                   <td class="small">${t.state === 'open' ? `Open until ${fmtStamp(t.signupEnds)}` : html`<span class="chip">Closed</span>`}</td>
                   <td class="right nowrap"><a class="btn btn-small" href="#/admin/trips/${t.id}">Open</a></td>
                 </tr>`)}
@@ -282,13 +305,14 @@ async function viewAdminTrips() {
         <h2 class="section-title">Past and cancelled <span class="muted small">(last 90 days)</span></h2>
         <div class="table-wrap card card-flush">
           <table class="table trip-table">
-            <thead><tr><th>Day</th><th>Trip</th><th>Drivers</th><th></th></tr></thead>
+            <thead><tr><th>Day</th><th>Trip</th><th>Drivers</th><th>Buses</th><th></th></tr></thead>
             <tbody>
               ${earlier.map((t) => html`
                 <tr>
                   <td class="nowrap">${fmtLongDay(t.date)}</td>
                   <td><a href="#/admin/trips/${t.id}"><strong>${t.title}</strong></a><div class="muted small">To ${t.destination}</div></td>
                   <td>${t.state === 'cancelled' ? html`<span class="chip chip-bad">Cancelled</span>` : t.signups.filter((s) => s.driving).map((s) => s.name).join(', ') || '—'}</td>
+                  <td>${tripBuses(t) || '—'}</td>
                   <td class="right nowrap"><a class="btn btn-small" href="#/admin/trips/${t.id}">Open</a></td>
                 </tr>`)}
             </tbody>
@@ -336,12 +360,49 @@ function tripSignupPanel(t, everyone) {
       : `${t.drivers === 1 ? 'The first driver on the list drives' : `The first ${t.drivers} drivers on the list drive`}; the rest wait on standby in this order. Changes save right away${t.state === 'open' ? ', and drivers can still sign up or drop out until sign-up closes' : ''}.`}</p>`;
 }
 
+// The Buses part of the trip form. `picked` are the bus names on the trip, `fleet` every bus and
+// how it stands at the trip's day and times.
+function tripBusPicker(picked, fleet, locked) {
+  const byName = new Map(fleet.map((b) => [b.bus, b]));
+  const rest = fleet.filter((b) => !picked.includes(b.bus));
+  const groups = [
+    ['Free', rest.filter((b) => b.inService && !b.conflicts.length)],
+    ['Busy at that time', rest.filter((b) => b.inService && b.conflicts.length)],
+    ['Out of service', rest.filter((b) => !b.inService)],
+  ].filter(([, list]) => list.length);
+  const option = (b) => html`<option value="${b.bus}">${b.bus}${b.spare ? ' (spare)' : ''}${b.conflicts.length ? ` · ${b.conflicts.map((c) => c.name).join(', ')}` : ''}</option>`;
+  return html`
+    ${picked.length ? html`<ul class="pick-list">${picked.map((name) => {
+      const b = byName.get(name) || { bus: name, inFleet: false, inService: true, conflicts: [] };
+      return html`
+        <li class="pick-row">
+          <span class="trip-bus-icon">${I.bus}</span>
+          <span class="pick-main"><strong>${name}</strong>${tripBusProblem(b) ? html`<span class="usual">${tripBusProblem(b)}</span>` : ''}</span>
+          ${locked ? '' : html`<span class="pick-tools"><button type="button" class="btn btn-small btn-ghost" data-bus-remove="${name}" aria-label="Take ${name} off this trip">Remove</button></span>`}
+        </li>`;
+    })}</ul>` : locked ? html`<p class="muted small">No buses on this trip.</p>` : ''}
+    ${locked ? '' : rest.length ? html`
+      <div class="add-driver">
+        <select id="t-bus-add" class="select select-small" aria-label="Add a bus">
+          <option value="">Add a bus…</option>
+          ${groups.map(([label, list]) => html`<optgroup label="${label}">${list.map(option)}</optgroup>`)}
+        </select>
+        <button type="button" class="btn btn-small" id="t-bus-btn">${I.plus}Add</button>
+      </div>` : fleet.length ? '' : html`<p class="muted small">There are no buses in the fleet yet. Add them on the Bus roster page.</p>`}`;
+}
+
+const tripBusQuery = (v) => '/admin/trips/buses?' + new URLSearchParams({
+  id: v.id || '', date: v.date || '', reportTime: v.reportTime || '', departTime: v.departTime || '', returnTime: v.returnTime || '',
+});
+
 async function viewAdminTripEdit(id) {
   const isNew = !id;
   const data = isNew ? null : await api('/admin/trips/' + encodeURIComponent(id));
   const t = isNew ? null : data.trip;
   const everyone = isNew ? [] : data.drivers;
-  const v = t || { title: '', destination: '', pickup: '', date: '', reportTime: '', departTime: '', returnTime: '', drivers: 1, closesAt: '', notes: '' };
+  const v = t || { title: '', destination: '', pickup: '', date: '', reportTime: '', departTime: '', returnTime: '', drivers: 1, buses: [], closesAt: '', notes: '' };
+  let fleet = (await api(tripBusQuery(v))).buses;
+  const picked = (v.buses || []).slice();
   const closes = v.closesAt ? new Date(v.closesAt) : null;
   const locked = Boolean(t && t.state === 'cancelled');
 
@@ -425,9 +486,14 @@ async function viewAdminTripEdit(id) {
             <span class="muted small">With no day, sign-up stays open until the trip leaves.</span>
           </div>
         </div>
+        <div class="field trip-buses" role="group" aria-labelledby="t-buses-label">
+          <span class="field-label" id="t-buses-label">Buses <span class="muted">(optional)</span></span>
+          <div id="t-buses">${tripBusPicker(picked, fleet, locked)}</div>
+          ${locked ? '' : html`<span class="muted small">Drivers see these on their Trips page once you ${isNew ? 'post the trip' : 'save'}.</span>`}
+        </div>
         <div class="field">
           <label for="t-notes">Notes for drivers <span class="muted">(optional)</span></label>
-          <textarea id="t-notes" rows="3" maxlength="600" placeholder="Bus with a lift, where to park, who to meet, meal money…">${v.notes}</textarea>
+          <textarea id="t-notes" rows="3" maxlength="600" placeholder="Where to park, who to meet, meal money…">${v.notes}</textarea>
         </div>
       </fieldset>
       <div class="form-error" id="trip-error" role="alert" hidden></div>
@@ -473,9 +539,45 @@ async function viewAdminTripEdit(id) {
         $('#t-close-time').value = '15:00';
       });
 
+      // buses: picked here, saved with the rest of the form. A new day or time asks the server
+      // again which are free.
+      const busBox = $('#t-buses');
+      const drawBuses = (focus) => {
+        const chosen = $('#t-bus-add') ? $('#t-bus-add').value : '';
+        busBox.innerHTML = tripBusPicker(picked, fleet, locked).s;
+        const sel = $('#t-bus-add');
+        if (sel && !focus) sel.value = chosen;
+        if (focus && $(focus)) $(focus).focus();
+      };
+      const addBus = () => {
+        const sel = $('#t-bus-add');
+        if (!sel || !sel.value) return false;
+        picked.push(sel.value);
+        return true;
+      };
+      busBox.addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-bus-remove]');
+        if (rm) { picked.splice(picked.indexOf(rm.dataset.busRemove), 1); drawBuses('#t-bus-add'); }
+        else if (e.target.closest('#t-bus-btn')) { if (addBus()) drawBuses('#t-bus-add'); else $('#t-bus-add').focus(); }
+      });
+      let busAsk = 0;
+      const recheckBuses = async () => {
+        const mine = ++busAsk;
+        try {
+          const got = await api(tripBusQuery({
+            id: t ? t.id : '', date: $('#t-date').value, reportTime: $('#t-report').value, departTime: $('#t-depart').value, returnTime: $('#t-return').value,
+          }));
+          if (mine !== busAsk || !busBox.isConnected) return;
+          fleet = got.buses;
+          drawBuses();
+        } catch { /* the buses stay as they were; saving still checks them */ }
+      };
+      if (!locked) for (const sel of ['#t-date', '#t-report', '#t-depart', '#t-return']) $(sel).addEventListener('change', recheckBuses);
+
       formEl.addEventListener('submit', async (e) => {
         e.preventDefault();
         errBox.hidden = true;
+        if (addBus()) drawBuses(); // a bus chosen but not added yet still counts
         const body = {
           title: $('#t-title').value.trim(),
           destination: $('#t-dest').value.trim(),
@@ -485,6 +587,7 @@ async function viewAdminTripEdit(id) {
           departTime: $('#t-depart').value,
           returnTime: $('#t-return').value,
           drivers: Number($('#t-drivers').value),
+          buses: picked,
           notes: $('#t-notes').value.trim(),
           closesAt: '',
         };
