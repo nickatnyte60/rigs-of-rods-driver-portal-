@@ -5,7 +5,7 @@
 
    A sheet is what someone needs to drive the route without the portal in front of them:
    who drives it, the bus, the school, the lot, the times, and every stop in order with its
-   time, riders and RoR coordinates. Two boxes add to it: "Rider names" puts each stop's
+   time, house number, riders and RoR coordinates. Two boxes add to it: "Rider names" puts each stop's
    riders under it, and "Directions" puts the turn-by-turn drive at the end. Both are off to
    start with, so the plain sheet is one page and carries no student names.
 
@@ -156,6 +156,7 @@ function routeSheet(r, riders, showNames, showDirs) {
                 <td class="col-time">${fmtTime(s.time) || '—'}</td>
                 <td>
                   <span class="sheet-stop-name">${s.name}</span>
+                  ${stopHouse(s) ? html`<span class="sheet-house">${stopHouse(s)}</span>` : ''}
                   ${s.type === 'School' ? html`<span class="sheet-tag">School</span>` : ''}
                   ${hasXY(s) ? html`<div class="mono muted small">${NQMap.ror(s.x, s.y)}</div>` : html`<div class="muted small">Not on the map</div>`}
                   ${showNames ? sheetRiderList(riders.byStop.get(s.name)) : ''}

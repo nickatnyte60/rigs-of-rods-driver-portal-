@@ -613,6 +613,9 @@ function ConvertTo-RouteRecord($Body, [string]$Id) {
             riders = [int]$riders
             notes  = Get-CleanText $s.notes 300
         }
+        # the house (or houses) the stop is for, as dispatch typed it; printed on the route sheet
+        $house = Get-CleanText $s.house 60
+        if ($house) { $stop.house = $house }
         if ($pt) { $stop.x = $pt[0]; $stop.y = $pt[1] }
         [void]$stops.Add($stop)
     }

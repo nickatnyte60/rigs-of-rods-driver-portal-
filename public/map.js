@@ -34,6 +34,8 @@
   NQMap.streetAt(data, x, y) is the named street at a spot, and NQMap.placeAt(data, x, y) the
   place (school, estates, transportation office...) whose sign is near it; null when there is none.
   data.places lists the places once each as { name, x, y, kind }.
+  NQMap.houseAt(data, x, y) is the numbered house at a spot, NQMap.findHouses(data, '10 Kendall Rd')
+  the houses an address could mean, and NQMap.curb(data, house) the spot on its street out front.
 
   House numbers come with the street data (each street's "h": number, x, z, one house after
   another). They show close in, and pointing at a house or tapping it gives its address.
@@ -44,6 +46,7 @@ window.NQMap = (() => {
   // House numbers show from this many pixels per metre. A route fitted to the map stops at 1.2,
   // so they stay off whole-route views and printed route sheets, and show around a chosen stop.
   const KHOME = 1.25;
+  const HOUSE = 11; // metres from a house's middle that still count as pointing at it
   const FF = '"Barlow Semi Condensed", "Arial Narrow", "Segoe UI", system-ui, sans-serif';
   const F = {
     minor: `500 13px ${FF}`, major: `600 13.5px ${FF}`, plate: `600 14px ${FF}`, place: `600 13px ${FF}`,
@@ -901,9 +904,8 @@ window.NQMap = (() => {
       for (const p of P.PL) if (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 9) return showTip(`${p.name} · ${KIND[p.kind][1]}`, px, py);
       if (k >= 0.06) for (const r of D.routes) if (Math.hypot(sx(r.x) - px, sy(r.z) - py) < 11) return showTip(`Route ${r.n} sign`, px, py);
       if (k >= KHOME) {
-        let home = null, bd = 11; // metres: about half a house
-        for (const h of P.HM) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; home = h; } }
-        if (home) return showTip(`${home.no} ${home.street}`, px, py);
+        const home = houseAt(D, x, y);
+        if (home) return showTip(home.address, px, py);
       }
       tip.hidden = true;
     }
@@ -1044,6 +1046,7 @@ window.NQMap = (() => {
         fly(x, y, Math.max(k, 1.1));
       },
       home() { fly(...homeView()); },
+      showsHouses: () => k >= KHOME, // close enough in for house numbers to be on the map
       setLayers(list, { fit = true } = {}) {
         layers = list || [];
         tip.hidden = true;
@@ -1107,5 +1110,58 @@ window.NQMap = (() => {
     return best;
   }
 
-  return { load, create, ror, describe, corner, streetAt, placeAt };
+  /* ---------- houses and addresses ---------- */
+
+  const asHouse = (h) => ({ no: h.no, street: h.street, address: `${h.no} ${h.street}`, x: h.x, y: h.y });
+
+  // The numbered house at a spot, or null.
+  function houseAt(D, x, y, within = HOUSE) {
+    let best = null, bd = within;
+    for (const h of prep(D).HM) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h; } }
+    return best ? asHouse(best) : null;
+  }
+
+  // Street names are compared without dots or capitals, and with the long words cut to the
+  // map's own short ones, so "10 north harmon avenue" finds 10 N. Harmon Ave.
+  const SHORT = {
+    street: 'st', road: 'rd', avenue: 'ave', lane: 'ln', drive: 'dr', court: 'ct', boulevard: 'blvd', highway: 'hwy',
+    terrace: 'terr', circle: 'cir', expressway: 'expwy', north: 'n', south: 's', east: 'e', west: 'w',
+  };
+  const plain = (t) => String(t).toLowerCase().replace(/[.,]/g, ' ').trim().split(/\s+/).join(' ');
+  const shorten = (t) => plain(t).split(' ').map((w) => SHORT[w] || w).join(' ');
+
+  // The houses "10 Kendall Rd" could mean: { no, houses, near }. houses have that number on a street
+  // of that name (or, failing that, one starting with it). near is the closest numbers there are
+  // when that number isn't one of them. null when the text isn't a number and a street.
+  function findHouses(D, text) {
+    const m = /^#?(\d+)\s+(\S.*)$/.exec(String(text).trim());
+    if (!m) return null;
+    const P = prep(D), want = shorten(m[2]), raw = plain(m[2]);
+    const named = (test) => P.ST.filter((s) => test(shorten(s.name)) || test(plain(s.name))).map((s) => s.name);
+    let streets = named((n) => n === want || n === raw);
+    if (!streets.length) streets = named((n) => n.startsWith(want) || n.startsWith(raw));
+    const on = new Set(streets), no = Number(m[1]);
+    const all = P.HM.filter((h) => on.has(h.street));
+    const houses = all.filter((h) => Number(h.no) === no).map(asHouse);
+    const near = houses.length ? [] : all.slice()
+      .sort((a, b) => Math.abs(a.no - no) - Math.abs(b.no - no) || a.street.localeCompare(b.street)).slice(0, 3).map(asHouse);
+    return { no, streets, houses, near };
+  }
+
+  // The spot on a house's own street that is closest to it: where a bus would stop for it.
+  function curb(D, house) {
+    const s = prep(D).BY.get(house.street);
+    let best = null, bd = Infinity;
+    for (const L of s ? s.lines : []) {
+      for (let j = 0; j + 1 < L.n; j++) {
+        const ax = L.x[j], ay = L.z[j], dx = L.x[j + 1] - ax, dy = L.z[j + 1] - ay, l2 = dx * dx + dy * dy;
+        const t = l2 ? Math.max(0, Math.min(1, ((house.x - ax) * dx + (house.y - ay) * dy) / l2)) : 0;
+        const x = ax + t * dx, y = ay + t * dy, d = Math.hypot(x - house.x, y - house.y);
+        if (d < bd) { bd = d; best = { x, y }; }
+      }
+    }
+    return best || { x: house.x, y: house.y };
+  }
+
+  return { load, create, ror, describe, corner, streetAt, placeAt, houseAt, findHouses, curb };
 })();

@@ -429,7 +429,7 @@ async function viewAdminRouteEdit(id) {
     depot: defaultLot ? { name: defaultLot.name, x: defaultLot.x, y: defaultLot.y } : null,
     dispatcher: { name: 'Transportation office', phone: '' }, stops: [],
   };
-  const stops = (r.stops || []).map((s) => ({ type: s.type, name: s.name, time: s.time || '', riders: s.riders || 0, notes: s.notes || '', x: s.x, y: s.y, auto: false }));
+  const stops = (r.stops || []).map((s) => ({ type: s.type, name: s.name, time: s.time || '', riders: s.riders || 0, notes: s.notes || '', house: s.house || '', x: s.x, y: s.y, auto: false }));
   const lotIndex = r.depot ? places.findIndex((p) => p.name === r.depot.name) : -1;
   const knownDriver = drivers.some((d) => d.username === r.username);
   const schools = mapData.places.filter((p) => p.kind === 'school').map((p) => p.name);
@@ -443,7 +443,7 @@ async function viewAdminRouteEdit(id) {
         <section class="page-head head-row">
           <div>
             <h1>${isNew ? 'New route' : r.name}</h1>
-            <p class="muted">Click the map to add a stop at that spot. Drag a stop to move it.</p>
+            <p class="muted">Click the map to add a stop at that spot, or add one by its address. Drag a stop to move it.</p>
             <p class="muted small">This route runs Monday to Friday on every school day (<a href="#/admin/calendar" data-leave>school calendar</a>).
               Changes here apply to the whole year. For one day only, use the <a href="#/admin/roster" data-leave>Roster</a>.</p>
           </div>
@@ -517,6 +517,15 @@ async function viewAdminRouteEdit(id) {
                 </div>
               </div>
               <p class="muted small" id="route-summary"></p>
+              <div class="add-address">
+                <div class="field">
+                  <label for="f-address">Add a stop by address</label>
+                  <input id="f-address" maxlength="80" placeholder="10 Kendall Rd" autocomplete="off" list="address-list" aria-describedby="address-note">
+                  <datalist id="address-list"></datalist>
+                </div>
+                <button type="button" class="btn" id="add-address">${I.plus}Add</button>
+              </div>
+              <p class="muted small add-address-note" id="address-note" role="status"></p>
               <ol class="stop-edit-list" id="stop-list"></ol>
             </fieldset>
 
@@ -620,15 +629,35 @@ async function viewAdminRouteEdit(id) {
               </div>
             </div>
             <div class="stop-edit-row">
-              <label>Time <input type="time" data-f="time" value="${s.time}"></label>
-              <label>Riders <input type="number" data-f="riders" min="0" max="99" value="${s.riders}"></label>
+              <label class="is-time">Time <input type="time" data-f="time" value="${s.time}"></label>
+              <label class="is-short">House no. <input data-f="house" maxlength="60" value="${s.house}" placeholder="10" autocomplete="off"></label>
+              <label class="is-short">Riders <input type="number" data-f="riders" min="0" max="99" value="${s.riders}"></label>
               <label class="grow">Notes <input data-f="notes" maxlength="300" value="${s.notes}" placeholder="Anything the driver should know"></label>
             </div>
-            <p class="stop-edit-where">
-              ${hasXY(s) ? html`<span class="muted small mono">${NQMap.ror(s.x, s.y)}</span>` : html`<span class="small warn-text">Not on the map yet.</span>`}
-              <button type="button" class="link-btn" data-act="place">${hasXY(s) ? 'Move to a new spot' : 'Place it on the map'}</button>
-            </p>
+            <p class="stop-edit-where">${stopWhere(s)}</p>
           </li>`;
+      }
+      function stopWhere(s) {
+        const h = houseOf(s);
+        const at = h && NQMap.curb(mapData, h);
+        const away = at && (!hasXY(s) || Math.hypot(at.x - s.x, at.y - s.y) > 20);
+        return html`
+          ${hasXY(s) ? html`<span class="muted small mono">${NQMap.ror(s.x, s.y)}</span>` : html`<span class="small warn-text">Not on the map yet.</span>`}
+          <button type="button" class="link-btn" data-act="place">${hasXY(s) ? 'Move to a new spot' : 'Place it on the map'}</button>
+          ${away ? html`<button type="button" class="link-btn" data-act="to-house">Put it at ${h.address}</button>` : ''}`;
+      }
+
+      // The house a stop's number means, when it can only mean one: a whole address, or a number
+      // on a street the stop is named for ("Camp Ave & Gateway Rd" and 12). null otherwise.
+      function houseOf(s) {
+        const t = s.house.trim();
+        if (/^\d+$/.test(t)) {
+          const found = s.name.replace(/^near /, '').split(' & ')
+            .flatMap((street) => (NQMap.findHouses(mapData, `${t} ${street.replace(/^\d+\s+/, '')}`) || { houses: [] }).houses);
+          return found.length === 1 ? found[0] : null;
+        }
+        const found = NQMap.findHouses(mapData, t);
+        return found && found.houses.length === 1 ? found.houses[0] : null;
       }
 
       function renderStops() {
@@ -640,6 +669,27 @@ async function viewAdminRouteEdit(id) {
 
       function nameSpot(x, y) { return NQMap.describe(mapData, x, y); }
       function snapSpot(x, y) { return NQMap.corner(mapData, x, y) || { x, y }; }
+      const tenth = (v) => Math.round(v * 10) / 10;
+      // Where a click or a drop lands. A house, once its number shows, puts the stop on the street
+      // out front and brings its number; anywhere else snaps to the street corner.
+      function landing(x, y) {
+        const h = map.showsHouses() ? NQMap.houseAt(mapData, x, y) : null;
+        const p = h ? NQMap.curb(mapData, h) : snapSpot(x, y);
+        return { x: tenth(p.x), y: tenth(p.y), house: h };
+      }
+      // Moves a stop, keeping a name or house number someone typed.
+      function moveStop(s, p) {
+        s.x = p.x; s.y = p.y;
+        if (s.auto || !s.name) { s.name = p.house ? p.house.address : nameSpot(p.x, p.y); s.auto = true; }
+        if (s.autoHouse || !s.house) { s.house = p.house ? p.house.no : ''; s.autoHouse = Boolean(p.house); }
+      }
+      function addHouseStop(h) {
+        const p = NQMap.curb(mapData, h);
+        stops.push({
+          type: run() === 'PM' ? 'Drop-off' : 'Pickup', name: h.address, time: '', riders: 1, notes: '',
+          house: h.no, autoHouse: true, x: tenth(p.x), y: tenth(p.y), auto: true,
+        });
+      }
       function typeFor(x, y) {
         const name = NQMap.placeAt(mapData, x, y);
         const place = name && mapData.places.find((p) => p.name === name);
@@ -651,16 +701,15 @@ async function viewAdminRouteEdit(id) {
         route: null,
         editable: true,
         onMapClick(x, y) {
-          const p = snapSpot(x, y);
-          p.x = Math.round(p.x * 10) / 10; p.y = Math.round(p.y * 10) / 10;
+          const p = landing(x, y);
           if (placing >= 0 && stops[placing]) {
-            const s = stops[placing];
-            s.x = p.x; s.y = p.y;
-            if (s.auto || !s.name) { s.name = nameSpot(p.x, p.y); s.auto = true; }
+            moveStop(stops[placing], p);
             placing = -1;
+          } else if (p.house) {
+            addHouseStop(p.house);
           } else {
             const type = typeFor(p.x, p.y);
-            stops.push({ type, name: nameSpot(p.x, p.y), time: '', riders: type === 'School' ? 0 : 1, notes: '', x: p.x, y: p.y, auto: true });
+            stops.push({ type, name: nameSpot(p.x, p.y), time: '', riders: type === 'School' ? 0 : 1, notes: '', house: '', x: p.x, y: p.y, auto: true });
           }
           dirty = true;
           renderStops();
@@ -670,9 +719,7 @@ async function viewAdminRouteEdit(id) {
           const i = current.index[k];
           const s = stops[i];
           if (!s) return;
-          const p = snapSpot(x, y);
-          s.x = Math.round(p.x * 10) / 10; s.y = Math.round(p.y * 10) / 10;
-          if (s.auto) s.name = nameSpot(s.x, s.y);
+          moveStop(s, landing(x, y));
           dirty = true;
           renderStops();
           refreshMap();
@@ -695,7 +742,9 @@ async function viewAdminRouteEdit(id) {
         const s = stops[Number(li.dataset.i)];
         s[f] = f === 'riders' ? Math.max(0, Math.min(99, Number(e.target.value) || 0)) : e.target.value;
         if (f === 'name') s.auto = false;
+        if (f === 'house') s.autoHouse = false;
         dirty = true;
+        if (f === 'name' || f === 'house') li.querySelector('.stop-edit-where').innerHTML = stopWhere(s).s;
         if (f === 'name' || f === 'riders') { updateSummary(); if (f === 'name') refreshMap(); }
       });
       list.addEventListener('change', (e) => {
@@ -713,6 +762,20 @@ async function viewAdminRouteEdit(id) {
           return;
         }
         if (act === 'place') { placing = placing === i ? -1 : i; renderStops(); return; }
+        if (act === 'to-house') {
+          const h = houseOf(stops[i]);
+          if (!h) return;
+          const p = NQMap.curb(mapData, h);
+          stops[i].x = tenth(p.x); stops[i].y = tenth(p.y);
+          if (stops[i].auto || !stops[i].name) { stops[i].name = h.address; stops[i].auto = true; }
+          if (placing === i) placing = -1;
+          dirty = true;
+          renderStops();
+          refreshMap();
+          map.focusStop(current.index.indexOf(i));
+          markRow(i);
+          return;
+        }
         if (act === 'up' && i > 0) [stops[i - 1], stops[i]] = [stops[i], stops[i - 1]];
         if (act === 'down' && i < stops.length - 1) [stops[i + 1], stops[i]] = [stops[i], stops[i + 1]];
         if (act === 'remove') { stops.splice(i, 1); if (placing === i) placing = -1; }
@@ -721,8 +784,45 @@ async function viewAdminRouteEdit(id) {
         refreshMap();
       });
 
+      // "10 Kendall Rd" and Enter: a stop out front of that house, ready for the next one
+      const addr = page.querySelector('#f-address');
+      const addrNote = page.querySelector('#address-note');
+      const sayAddr = (text, bad) => { addrNote.textContent = text; addrNote.classList.toggle('is-bad', Boolean(bad)); };
+      const orList = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`);
+      function addByAddress() {
+        const text = addr.value.trim();
+        if (!text) { addr.focus(); return; }
+        const found = NQMap.findHouses(mapData, text);
+        if (!found) { sayAddr('Type the house number, then the street, like 10 Kendall Rd.', true); return; }
+        if (!found.streets.length) { sayAddr(`No street on the map matches “${text.replace(/^#?\d+\s+/, '')}”.`, true); return; }
+        if (!found.houses.length) {
+          sayAddr(found.near.length ? `There is no ${found.no} there. The closest ${found.near.length === 1 ? 'is' : 'are'} ${orList(found.near.map((h) => h.address))}.`
+            : `The map has no numbered houses on ${orList(found.streets.slice(0, 3))}.`, true);
+          return;
+        }
+        if (found.houses.length > 1) { sayAddr(`Which one: ${orList(found.houses.slice(0, 4).map((h) => h.address))}?`, true); return; }
+        addHouseStop(found.houses[0]);
+        dirty = true;
+        renderStops();
+        refreshMap();
+        map.focusStop(current.overlay.stops.length - 1);
+        markRow(stops.length - 1);
+        addr.value = '';
+        sayAddr(`Added stop ${stops.length}, ${found.houses[0].address}.`);
+        addr.focus({ preventScroll: true });
+      }
+      addr.addEventListener('input', (e) => {
+        e.stopPropagation(); // not a change to the route until it is added
+        sayAddr('');
+        const found = NQMap.findHouses(mapData, addr.value);
+        const list = found ? (found.houses.length ? found.houses : found.near).slice(0, 8) : [];
+        page.querySelector('#address-list').innerHTML = html`${list.map((h) => html`<option value="${h.address}"></option>`)}`.s;
+      });
+      addr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addByAddress(); } }); // Enter would save the route
+      page.querySelector('#add-address').addEventListener('click', addByAddress);
+
       page.querySelector('#add-stop').addEventListener('click', () => {
-        stops.push({ type: run() === 'PM' ? 'Drop-off' : 'Pickup', name: '', time: '', riders: 1, notes: '', auto: false });
+        stops.push({ type: run() === 'PM' ? 'Drop-off' : 'Pickup', name: '', time: '', riders: 1, notes: '', house: '', auto: false });
         placing = stops.length - 1;
         dirty = true;
         renderStops();
@@ -790,7 +890,7 @@ async function viewAdminRouteEdit(id) {
           notes: $('#f-notes').value.trim(),
           depot: l,
           dispatcher: { name: (r.dispatcher && r.dispatcher.name) || 'Transportation office', phone: $('#f-dispatch').value.trim() },
-          stops: stops.map((s) => ({ type: s.type, name: s.name.trim(), time: s.time, riders: Number(s.riders) || 0, notes: s.notes.trim(), x: s.x, y: s.y })),
+          stops: stops.map((s) => ({ type: s.type, name: s.name.trim(), time: s.time, riders: Number(s.riders) || 0, notes: s.notes.trim(), house: s.house.trim(), x: s.x, y: s.y })),
         };
         const submit = form.querySelector('button[type=submit]');
         submit.disabled = true;

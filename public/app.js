@@ -682,6 +682,17 @@ function fillDirections(box, mapData, overlay) {
   if (sum) sum.textContent = `${fmtDist(metres)} · ${plural(turns, 'turn')}`;
 }
 
+/* A stop's house number, worded for wherever the stop is named: "House 10", "Houses 6, 10", or a
+   whole address as it was typed. Nothing when the stop's name already starts with it, as it does
+   for a stop added by its address ("10 Kendall Rd"). */
+function stopHouse(s) {
+  const h = String(s.house || '').trim();
+  if (!h || `${s.name} `.toLowerCase().startsWith(`${h.toLowerCase()} `)) return '';
+  if (/^\d+[a-z]?$/i.test(h)) return `House ${h}`;
+  return /^\d+[a-z]?(\s*(,|&|and|-|\/)\s*\d+[a-z]?)+$/i.test(h) ? `Houses ${h}` : h;
+}
+const stopTitle = (s) => [s.name, stopHouse(s)].filter(Boolean).join(' · ');
+
 /* Turns a route from the server into what the map draws. Stops without map
    coordinates are left off the map but keep their place in the list. */
 function routeOverlay(r) {
@@ -692,9 +703,9 @@ function routeOverlay(r) {
     if (!hasXY(s)) return;
     const n = s.seq || i + 1;
     stops.push({
-      x: s.x, y: s.y, label: String(n), name: s.name,
+      x: s.x, y: s.y, label: String(n), name: stopTitle(s),
       kind: s.type === 'School' ? 'school' : 'stop',
-      title: `${n}. ${s.name}${s.time ? ' · ' + fmtTime(s.time) : ''}`,
+      title: `${n}. ${stopTitle(s)}${s.time ? ' · ' + fmtTime(s.time) : ''}`,
     });
     index.push(i);
   });
@@ -1096,7 +1107,7 @@ function stopItem(s, i, roster) {
           ${s.window ? html`<span class="stop-window">${I.clock}${fmtWindow(s.window)}</span>` : ''}
         </div>
         <h3><span class="sr-only">Stop ${s.seq || i + 1}: </span>${s.name}</h3>
-        ${s.address ? html`<p class="addr">${s.address}</p>` : ''}
+        ${stopHouse(s) ? html`<p class="addr">${stopHouse(s)}</p>` : ''}
         ${onRoster.length
           ? html`<ul class="riders">${onRoster.map((st) => riderRow(st, roster.marks.get(st.id), roster.editable))}</ul>`
           : s.riders ? html`<p class="kv-line">${I.riders}${plural(s.riders, 'rider')}</p>` : ''}
