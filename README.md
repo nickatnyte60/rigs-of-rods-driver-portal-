@@ -68,15 +68,15 @@ Each driver has an AM and a PM route for the school year, and a seniority date (
 
 ## The map
 
-The map is your **Bartlett street map** artifact (Bartlett, Massachusetts, V12.6.26), copied into `public\map\`:
+The map is your **Bartlett street map** (Bartlett, Massachusetts, V12.6.26, the build of 22 December 2026), copied into `public\map\`. That build names 364 streets and numbers 5,864 houses. The game has no house numbers, and 95 of the street names have no sign in the game: they were made up for the map, and are the streets marked `"x": 1` in `bartlett.json`.
 
-- `public\map\t\` has the terrain tiles: 5 zoom levels, up to 2 pixels per metre, the same as the artifact.
-- `public\map\bartlett.json` has the streets, every road's centreline, places, route signs and area names. It is the artifact's `const D = {...}` data, copied as it is.
-- `public\map.js` draws them, plus the route on top. It also names spots: a place near its sign (such as Bartlett High School), a street corner (`Elm St & Pine St`) or a street.
+- `public\map\t\` has the terrain tiles: 5 zoom levels, up to 2 pixels per metre, the same as the street map's own.
+- `public\map\bartlett.json` has the streets and their house numbers, every road's centreline, places, route signs and area names. It is the `const D = {...}` data in the street map's `index.html`, copied as it is.
+- `public\map.js` draws them, plus the route on top. It also names spots: a place near its sign (such as Bartlett High School), a street corner (`Elm St & Pine St`) or a street. House numbers show once you zoom in close; point at a house, or tap it on a phone, for its address.
 - `public\roads.js` finds the drive between stops along the road centrelines in `bartlett.json`. It needs no build step.
 - `public\directions.js` walks that drive, names the street under each piece of it and reads the corners as turns.
 
-If you change the map artifact, the portal keeps showing its old copy until you update it. The easiest way is to ask Claude to "update the map": it copies the changed tiles and the street data out of the artifact, backs up the old copy to `backups\`, and stamps the tiles. By hand: copy the new tiles and data over these files, then stamp the tiles:
+If you change the street map, the portal keeps showing its old copy until you update it. The easiest way is to zip the `Bartlett_Street_Map` folder your map tools build, give it to Claude and ask it to "update the map": it copies the tiles and the street data out of it and stamps the tiles. By hand: copy the new tiles and data over these files, then stamp the tiles:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\stamp-tiles.ps1

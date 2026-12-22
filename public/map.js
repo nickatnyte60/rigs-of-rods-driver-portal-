@@ -34,17 +34,24 @@
   NQMap.streetAt(data, x, y) is the named street at a spot, and NQMap.placeAt(data, x, y) the
   place (school, estates, transportation office...) whose sign is near it; null when there is none.
   data.places lists the places once each as { name, x, y, kind }.
+
+  House numbers come with the street data (each street's "h": number, x, z, one house after
+  another). They show close in, and pointing at a house or tapping it gives its address.
 */
 
 window.NQMap = (() => {
   const KMAX = 4; // the sharpest tiles are 2 pixels per metre
+  // House numbers show from this many pixels per metre. A route fitted to the map stops at 1.2,
+  // so they stay off whole-route views and printed route sheets, and show around a chosen stop.
+  const KHOME = 1.25;
   const FF = '"Barlow Semi Condensed", "Arial Narrow", "Segoe UI", system-ui, sans-serif';
   const F = {
     minor: `500 13px ${FF}`, major: `600 13.5px ${FF}`, plate: `600 14px ${FF}`, place: `600 13px ${FF}`,
     area: `italic 500 21px ${FF}`, town: `italic 500 12.5px ${FF}`, shield: `700 12px ${FF}`, stop: `700 13.5px ${FF}`,
+    home: `600 12px ${FF}`,
   };
   const C = {
-    ground: '#ebeae2', halo: '#ffffffee', minor: '#353b30', major: '#3a3320', place: '#22281e', area: '#5b6150', town: '#6b6355',
+    ground: '#ebeae2', halo: '#ffffffee', minor: '#353b30', major: '#3a3320', place: '#22281e', area: '#5b6150', town: '#6b6355', home: '#7a3b12',
     mnCase: '#bfb8ac', mjCase: '#cfab55', mnFill: '#ffffff', mjFill: '#ffe8a3',
   };
   const KIND = { school: ['#8a3d7a', 'School'], transport: ['#1f5fa8', 'Transport'], nature: ['#2e8b57', 'Nature'], homes: ['#b5541c', 'Homes'], other: ['#6b6b6b', 'Place'] };
@@ -155,8 +162,13 @@ window.NQMap = (() => {
       p.moveTo(r[2], r[3]);
       for (let i = 4; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]);
     }
+    const HM = [];
+    for (const s of D.streets) {
+      const h = s.h || [];
+      for (let i = 0; i + 2 < h.length; i += 3) HM.push({ no: String(h[i]), x: h[i + 1], y: h[i + 2], street: s.n });
+    }
     P = {
-      ST, SEG, PL, RD, CN: null,
+      ST, SEG, PL, RD, HM, CN: null,
       BY: new Map(ST.map((s) => [s.name, s])),
       ORDER: ST.slice().sort((p, q) => (q.major - p.major) || (q.len - p.len)),
       UNP: D.unplaced.map((u) => ({ name: u.n, x: u.x, y: u.z, ang: u.a * Math.PI / 180 })),
@@ -478,6 +490,15 @@ window.NQMap = (() => {
       add(bx);
       text(u.name, X, Y, { font: F.minor, color: C.minor, halo: 3.5, ang: a });
     }
+    function homeLabel(h) {
+      const X = sx(h.x), Y = sy(h.y);
+      if (!onScreen(X, Y, 10)) return;
+      ctx.font = F.home;
+      const w = ctx.measureText(h.no).width, r = [X - w / 2 - 1, Y - 6, X + w / 2 + 1, Y + 6];
+      if (!inView(r) || !free([r])) return;
+      add([r]);
+      text(h.no, X, Y, { font: F.home, color: C.home, halo: 3 });
+    }
     function dotMark(X, Y, col, r = 5) {
       ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill(); ctx.stroke();
@@ -515,6 +536,7 @@ window.NQMap = (() => {
       for (const p of P.PL) placeLabel(p);
       for (const s of P.ORDER) streetLabel(s);
       if (k >= 0.38) for (const u of P.UNP) unplacedLabel(u);
+      if (k >= KHOME) for (const h of P.HM) homeLabel(h);
       if (k >= 0.22) {
         for (const t of D.townlines) {
           const X = sx(t.x), Y = sy(t.z);
@@ -878,6 +900,11 @@ window.NQMap = (() => {
       if (spot && spot.title) return showTip(spot.title, px, py);
       for (const p of P.PL) if (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 9) return showTip(`${p.name} · ${KIND[p.kind][1]}`, px, py);
       if (k >= 0.06) for (const r of D.routes) if (Math.hypot(sx(r.x) - px, sy(r.z) - py) < 11) return showTip(`Route ${r.n} sign`, px, py);
+      if (k >= KHOME) {
+        let home = null, bd = 11; // metres: about half a house
+        for (const h of P.HM) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; home = h; } }
+        if (home) return showTip(`${home.no} ${home.street}`, px, py);
+      }
       tip.hidden = true;
     }
 
