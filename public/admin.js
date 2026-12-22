@@ -421,7 +421,7 @@ async function viewAdminRouteEdit(id) {
   ]);
   const drivers = people.filter((p) => p.role === 'driver');
   const places = mapData.places.slice().sort((a, b) => a.name.localeCompare(b.name));
-  const defaultLot = mapData.places.find((p) => /bus (lot|depot|yard)|transportation office/i.test(p.name)) || null;
+  const defaultLot = busLot(mapData);
   const routeId = original ? original.id : null; // the link may name one day's run of it
   const r = original ? JSON.parse(JSON.stringify(original)) : {
     username: drivers.length ? drivers[0].username : '', run: 'AM', name: '', vehicle: '', school: '',

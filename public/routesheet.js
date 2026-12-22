@@ -188,6 +188,41 @@ function routeSheet(r, riders, showNames, showDirs) {
     </article>`;
 }
 
+/* Keeps a picture of every map on a printable page, for the paper. */
+function sheetSnapshots(page) {
+  /* Printing lays the page out again at paper width. That resizes every map canvas, which
+     wipes it, and the redraw only lands once the print is away, so printing the canvas
+     itself gives a blank box. Each map is copied to a picture instead, and print shows the
+     picture. A wiped canvas is all transparent: snapshots skip it and the last good picture
+     stays, so the map on paper is the one that was on screen. */
+  const wiped = (cv) => {
+    try {
+      const g = cv.getContext('2d');
+      for (let i = 1; i <= 4; i++) {
+        if (g.getImageData(Math.floor((cv.width * i) / 5), Math.floor(cv.height / 2), 1, 1).data[3]) return false;
+      }
+      return true;
+    } catch { return true; }
+  };
+  const snapshot = () => {
+    for (const box of page.querySelectorAll('.sheet-map')) {
+      const cv = box.querySelector('canvas');
+      if (!cv || !cv.width || !cv.height || wiped(cv)) continue;
+      let img = box.querySelector('img');
+      if (!img) { img = new Image(); img.alt = ''; box.append(img); }
+      try { img.src = cv.toDataURL('image/png'); } catch { img.remove(); }
+    }
+  };
+  // after the maps settle, and again whenever someone moves one
+  let snapTimer = setTimeout(snapshot, 1200);
+  const laterSnap = () => { clearTimeout(snapTimer); snapTimer = setTimeout(snapshot, 900); };
+  page.addEventListener('pointerup', laterSnap);
+  page.addEventListener('wheel', laterSnap, { passive: true });
+  window.addEventListener('beforeprint', snapshot);
+  const stopSnaps = () => { clearTimeout(snapTimer); window.removeEventListener('beforeprint', snapshot); };
+  return { snapshot, laterSnap, stopSnaps };
+}
+
 /* The page itself: every route, or the one named in the link. */
 async function viewRouteSheets(id) {
   const [routes, students] = await Promise.all([
@@ -230,35 +265,7 @@ async function viewRouteSheets(id) {
       const maps = [];
       const stops = [];
 
-      /* Printing lays the page out again at paper width. That resizes every map canvas, which
-         wipes it, and the redraw only lands once the print is away, so printing the canvas
-         itself gives a blank box. Each map is copied to a picture instead, and print shows the
-         picture. A wiped canvas is all transparent: snapshots skip it and the last good picture
-         stays, so the map on paper is the one that was on screen. */
-      const wiped = (cv) => {
-        try {
-          const g = cv.getContext('2d');
-          for (let i = 1; i <= 4; i++) {
-            if (g.getImageData(Math.floor((cv.width * i) / 5), Math.floor(cv.height / 2), 1, 1).data[3]) return false;
-          }
-          return true;
-        } catch { return true; }
-      };
-      const snapshot = () => {
-        for (const box of page.querySelectorAll('.sheet-map')) {
-          const cv = box.querySelector('canvas');
-          if (!cv || !cv.width || !cv.height || wiped(cv)) continue;
-          let img = box.querySelector('img');
-          if (!img) { img = new Image(); img.alt = ''; box.append(img); }
-          try { img.src = cv.toDataURL('image/png'); } catch { img.remove(); }
-        }
-      };
-      // after the maps settle, and again whenever someone moves one
-      let snapTimer = setTimeout(snapshot, 1200);
-      const laterSnap = () => { clearTimeout(snapTimer); snapTimer = setTimeout(snapshot, 900); };
-      page.addEventListener('pointerup', laterSnap);
-      page.addEventListener('wheel', laterSnap, { passive: true });
-      window.addEventListener('beforeprint', snapshot);
+      const { snapshot, laterSnap, stopSnaps } = sheetSnapshots(page);
 
       // Each sheet gets its own map, with the route drawn along the streets.
       const drawMaps = () => {
@@ -301,8 +308,7 @@ async function viewRouteSheets(id) {
       page.querySelector('#sheet-print').addEventListener('click', () => { snapshot(); window.print(); });
 
       return () => {
-        clearTimeout(snapTimer);
-        window.removeEventListener('beforeprint', snapshot);
+        stopSnaps();
         clearMaps();
       };
     },

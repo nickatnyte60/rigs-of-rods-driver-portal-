@@ -1311,12 +1311,14 @@ function Grant-BidAwards($Body, $Admin) {
 # changes who drives. Dispatch can add, remove and reorder drivers at any time.
 #
 # trips.json: [{ id, title, destination, pickup, date, reportTime, departTime, returnTime,
-#   drivers, buses: ["Bus 14"], closesAt, notes, status: open|cancelled, createdAt, createdBy, updatedAt, updatedBy,
+#   drivers, buses: ["Bus 14"], spot: { x, y } | null, pickupSpot: { x, y } | null,
+#   closesAt, notes, status: open|cancelled, createdAt, createdBy, updatedAt, updatedBy,
 #   cancelledAt, cancelledBy, signups: [{ username, at, by }] }]
 # signups is in order: the first `drivers` of them drive and the rest are on standby. by is
 # empty when the driver signed up themselves, or the name of who in dispatch added them.
 # buses are the ones dispatch put on the trip, by fleet name. They belong to the trip, not to a
-# driver: who drives can change up to the day.
+# driver: who drives can change up to the day. spot is where the destination is on the Bartlett
+# map and pickupSpot where the pick-up is, when dispatch has placed them.
 
 # "06:45" -> 405 (minutes after midnight), or $null.
 function ConvertTo-Minutes([string]$Hhmm) {
@@ -1455,6 +1457,10 @@ function Get-TripInfo($Trip, $Ctx, [string]$Me) {
     foreach ($k in 'id', 'title', 'destination', 'pickup', 'date', 'reportTime', 'departTime', 'returnTime', 'closesAt', 'notes',
                    'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'cancelledAt', 'cancelledBy') { $out[$k] = [string]$Trip.$k }
     $out.drivers = $need
+    foreach ($k in 'spot', 'pickupSpot') {
+        $out[$k] = $null
+        if ($Trip.$k) { $out[$k] = [ordered]@{ x = $Trip.$k.x; y = $Trip.$k.y } }
+    }
     $out.state = $state
     $ends = Get-TripCloseTime $Trip
     $out.signupEnds = ''
@@ -1565,9 +1571,22 @@ function Set-TripSignup([string]$Id, $User, [bool]$On) {
     return Get-DriverTripInfo $trip (New-TripContext $all) $me
 }
 
+# One of a trip's places on the map ($Key is spot or pickupSpot), from the page: { x, y }, or $null
+# to take it off. A page that doesn't send it leaves the trip's own as it is.
+function ConvertTo-TripSpot($Body, $Old, [string]$Key) {
+    if (@($Body.PSObject.Properties.Name) -notcontains $Key) {
+        if ($Old -and $Old.$Key) { return $Old.$Key }
+        return $null
+    }
+    if (-not $Body.$Key) { return $null }
+    $pt = Get-Point $Body.$Key
+    if (-not $pt) { Stop-Request 400 'Place the trip on the map again.' }
+    return [ordered]@{ x = $pt[0]; y = $pt[1] }
+}
+
 # Checks a trip from the page: { title, destination, pickup, date, reportTime, departTime,
-# returnTime, drivers, buses, closesAt, notes }. $Old is the trip being changed, or $null for a new
-# one. A page that doesn't send buses leaves the trip's buses as they are.
+# returnTime, drivers, buses, spot, pickupSpot, closesAt, notes }. $Old is the trip being changed, or
+# $null for a new one. A page that doesn't send buses leaves the trip's buses as they are.
 function ConvertTo-TripFields($Body, $Old) {
     $title = Get-CleanText $Body.title 80
     if (-not $title) { Stop-Request 400 'Say who the trip is for, like "BHS Varsity Basketball".' }
@@ -1619,7 +1638,8 @@ function ConvertTo-TripFields($Body, $Old) {
     return [ordered]@{
         title = $title; destination = $destination; pickup = Get-CleanText $Body.pickup 120; date = $date
         reportTime = $report; departTime = $depart; returnTime = $back; drivers = [int]$n
-        buses = @($buses); closesAt = $closesAt; notes = Get-CleanText $Body.notes 600
+        buses = @($buses); spot = (ConvertTo-TripSpot $Body $Old 'spot'); pickupSpot = (ConvertTo-TripSpot $Body $Old 'pickupSpot')
+        closesAt = $closesAt; notes = Get-CleanText $Body.notes 600
     }
 }
 

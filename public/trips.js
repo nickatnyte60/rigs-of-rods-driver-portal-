@@ -5,6 +5,8 @@
   Uses the helpers in app.js and admin.js and adds its pages to PAGES.
 
     #/trips              drivers: trips open for sign-up, their own trips, the ones they drove
+    #/trips/:id/directions         the trip sheet: a map and turn-by-turn directions, to print
+    #/admin/trips/:id/directions   the same, for dispatch
     #/admin/trips        dispatch: every trip, who's driving, which still need drivers
     #/admin/trips/new    post a trip
     #/admin/trips/:id    change a trip, set who drives and who's on standby, cancel it
@@ -15,6 +17,8 @@
 
   A trip from the server: { id, title, destination, pickup, date, reportTime, departTime,
   returnTime, drivers (how many it needs), buses (['Bus 14'], the ones dispatch put on it),
+  spot and pickupSpot ({ x, y }, where it goes and picks up on the map, or null when dispatch
+  hasn't placed it),
   closesAt (what dispatch set, or ''), signupEnds, notes,
   state: open|closed|past|cancelled, filled, standby, ... }. Dispatch also gets signups:
   [{ username, name, at, by, place, driving, conflicts }]; a driver gets names (who's driving),
@@ -55,6 +59,16 @@ const tripConflicts = (cs, own) => cs.map((c) => tripConflictText(c, own)).join(
 const tripNeeds = (t) => Math.max(0, t.drivers - t.filled);
 const tripLive = (t) => t.state === 'open' || t.state === 'closed';
 const tripBuses = (t) => (t.buses || []).join(', ');
+
+// Where a trip goes, as the one pin on a map.
+const tripPin = (spot, name) => (spot
+  ? { stops: [{ x: spot.x, y: spot.y, label: '', name: name.split(',')[0], title: name, kind: 'stop' }], start: null, end: null }
+  : null);
+function tripMap(box, mapData, spot, name, opts) {
+  const map = NQMap.create(box, mapData, { ...opts, spot: true, route: tripPin(spot, name) });
+  map.setActive(0);
+  return map;
+}
 
 // How full a trip is, as a chip.
 function tripFillChip(t) {
@@ -102,8 +116,11 @@ function tripCard(t) {
         ${tripBuses(t) ? html`<span>${I.bus}${tripBuses(t)}</span>` : ''}
         <span>${I.riders}${who}</span>
       </div>
+      ${t.spot && !cancelled ? html`
+        <p class="trip-spot"><button type="button" class="btn btn-small" data-trip-map="${t.id}" aria-expanded="false">${I.map}Show on map</button><a class="btn btn-small" href="#/trips/${t.id}/directions">${I.print}Directions</a><span class="muted small mono">${NQMap.ror(t.spot.x, t.spot.y)}</span></p>
+        <div class="trip-map" data-trip-map-box="${t.id}" hidden></div>` : ''}
       ${t.notes ? html`<p class="note trip-note">${t.notes}</p>` : ''}
-      ${changed ? html`<p class="usual">Dispatch changed this trip ${fmtStamp(t.updatedAt)}, after you signed up. Check the times and the bus.</p>` : ''}
+      ${changed ? html`<p class="usual">Dispatch changed this trip ${fmtStamp(t.updatedAt)}, after you signed up. Check the times, the bus and where it goes.</p>` : ''}
       ${t.conflicts.length && !cancelled ? html`
         <p class="trip-warn">${I.alert}<span>Overlaps ${tripConflicts(t.conflicts)}. ${t.mine ? 'Make sure dispatch has it covered.' : 'Dispatch would need to cover it if you sign up.'}</span></p>` : ''}
       ${foot || action ? html`<div class="trip-foot"><span class="muted small">${foot}</span>${action}</div>` : ''}
@@ -183,7 +200,25 @@ async function viewTrips() {
           </div>` : ''}
       </div>`,
     mount(main) {
-      main.querySelector('#trips-page').addEventListener('click', async (e) => {
+      const page = main.querySelector('#trips-page');
+      const maps = new Map(); // trip id -> its map, once it has been opened
+      page.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-trip-map]');
+        if (!btn) return;
+        const t = byId.get(btn.dataset.tripMap);
+        const box = page.querySelector(`[data-trip-map-box="${t.id}"]`);
+        const show = box.hidden;
+        box.hidden = !show;
+        btn.setAttribute('aria-expanded', String(show));
+        btn.lastChild.textContent = show ? 'Hide map' : 'Show on map';
+        if (!show || maps.has(t.id)) return;
+        maps.set(t.id, null);
+        try {
+          const mapData = await NQMap.load();
+          if (box.isConnected) maps.set(t.id, tripMap(box, mapData, t.spot, t.destination, { wheel: 'ctrl' }));
+        } catch (ex) { maps.delete(t.id); box.textContent = ex.message; }
+      });
+      page.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-signup], [data-dropout]');
         if (!b) return;
         const on = 'signup' in b.dataset;
@@ -206,6 +241,7 @@ async function viewTrips() {
           render();
         }
       });
+      return () => { for (const m of maps.values()) if (m) m.destroy(); };
     },
   };
 }
@@ -290,7 +326,7 @@ async function viewAdminTrips() {
               ${upcoming.map((t) => html`
                 <tr>
                   <td class="nowrap">${dayCell(t)}</td>
-                  <td><a href="#/admin/trips/${t.id}"><strong>${t.title}</strong></a><div class="muted small">To ${t.destination}</div></td>
+                  <td><a href="#/admin/trips/${t.id}"><strong>${t.title}</strong></a><div class="muted small">To ${t.destination}</div>${t.spot ? html`<a class="small" href="#/admin/trips/${t.id}/directions">Directions</a>` : ''}</td>
                   <td class="small">${tripTimes(t)}</td>
                   <td>${tripDriversCell(t)}</td>
                   <td>${tripBusesCell(t)}</td>
@@ -395,12 +431,98 @@ const tripBusQuery = (v) => '/admin/trips/buses?' + new URLSearchParams({
   id: v.id || '', date: v.date || '', reportTime: v.reportTime || '', departTime: v.departTime || '', returnTime: v.returnTime || '',
 });
 
+/* ---------- a place on the map, on the trip form ---------- */
+
+// The button under a place's box ("Going to", "Pick up at") and the map it opens. `id` is the box's.
+const spotRow = (id, what) => html`
+  <div class="trip-spot">
+    <button type="button" class="btn btn-small" id="${id}-btn" aria-expanded="false" aria-controls="${id}-place">${I.pin}<span>Place on map</span><span class="sr-only"> for ${what}</span></button>
+    <span class="small" id="${id}-spot"></span>
+  </div>`;
+const spotPanel = (id, title) => html`
+  <div class="trip-place" id="${id}-place" hidden>
+    <span class="field-label">${title}</span>
+    <div class="trip-map" id="${id}-map"></div>
+    <p class="muted small" id="${id}-help" role="status"></p>
+  </div>`;
+
+// Runs one of them: "Place on map" opens the map, and a click or a drag sets the pin. spot() is
+// what to save with the form. words: { pin, ask } name the pin and say what to click. onOpen runs
+// when its map opens, so the form can close the other one.
+function spotPicker(root, id, first, locked, words, onOpen) {
+  const $ = (part) => root.querySelector(`#${id}${part}`);
+  const input = $(''), btn = $('-btn'), place = $('-place');
+  let spot = first || null;
+  let map = null;
+  let mapData = null;
+  let named = ''; // the name a click put in the box, replaced by the next click until it's typed over
+  const help = (text) => { $('-help').textContent = text; };
+  const pinName = () => input.value.trim() || words.pin;
+  const show = () => {
+    $('-spot').innerHTML = spot ? html`<span class="muted mono">${NQMap.ror(spot.x, spot.y)}</span>${locked ? '' : html` <button type="button" class="link-btn" data-spot-off>Take off the map</button>`}`.s : '';
+    btn.querySelector('span').textContent = !place.hidden ? 'Close map' : spot ? 'Change spot' : 'Place on map';
+    btn.setAttribute('aria-expanded', String(!place.hidden));
+  };
+  const setSpot = (p) => {
+    spot = p ? { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 } : null;
+    if (map) { map.setRoute(tripPin(spot, pinName()), { fit: false }); map.setActive(0); }
+    show();
+  };
+  // a click or a drop: names the place too, unless a name has been typed
+  const pick = (x, y) => {
+    const house = map.showsHouses() ? NQMap.houseAt(mapData, x, y) : null;
+    const name = house ? house.address : NQMap.describe(mapData, x, y);
+    if ((!input.value.trim() || input.value === named) && name !== NQMap.ror(x, y)) { input.value = name; named = name; }
+    setSpot(house || { x, y });
+    help('Drag the pin or click somewhere else to move it.');
+  };
+  // what is typed in the box, when the map knows it: a place's name or a house's address
+  const known = (text) => {
+    const at = mapData.places.find((p) => text.toLowerCase().includes(p.name.toLowerCase()));
+    if (at) return at;
+    for (const part of text.split(',')) {
+      const found = NQMap.findHouses(mapData, part);
+      if (found && found.houses.length === 1) return found.houses[0];
+    }
+    return null;
+  };
+  btn.addEventListener('click', async () => {
+    place.hidden = !place.hidden;
+    show();
+    if (place.hidden) return;
+    onOpen();
+    if (!mapData) {
+      help('Loading the map…');
+      try { mapData = await NQMap.load(); } catch (ex) { help(ex.message); return; }
+      if (!place.isConnected || place.hidden) return;
+    }
+    const text = input.value.trim();
+    const at = !spot && text ? known(text) : null;
+    if (at) setSpot(at);
+    help(at ? `Found ${at.address || at.name}. Drag the pin or click somewhere else if that’s not it.`
+      : spot ? 'Drag the pin or click somewhere else to move it.'
+      : text ? `The map has no “${text.split(',')[0]}”. Click where it is.` : words.ask);
+    if (!map) map = tripMap($('-map'), mapData, spot, pinName(), { editable: true, onMapClick: pick, onStopMove: (i, x, y) => pick(x, y) });
+    else if (at) map.focusPoint(spot.x, spot.y);
+    place.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('-spot').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-spot-off]')) return;
+    setSpot(null);
+    help(words.ask);
+    btn.focus();
+  });
+  input.addEventListener('change', () => { if (map && spot) setSpot(spot); }); // the pin carries the name
+  show();
+  return { spot: () => spot, close() { place.hidden = true; show(); }, destroy() { if (map) map.destroy(); } };
+}
+
 async function viewAdminTripEdit(id) {
   const isNew = !id;
   const data = isNew ? null : await api('/admin/trips/' + encodeURIComponent(id));
   const t = isNew ? null : data.trip;
   const everyone = isNew ? [] : data.drivers;
-  const v = t || { title: '', destination: '', pickup: '', date: '', reportTime: '', departTime: '', returnTime: '', drivers: 1, buses: [], closesAt: '', notes: '' };
+  const v = t || { title: '', destination: '', pickup: '', date: '', reportTime: '', departTime: '', returnTime: '', drivers: 1, buses: [], spot: null, pickupSpot: null, closesAt: '', notes: '' };
   let fleet = (await api(tripBusQuery(v))).buses;
   const picked = (v.buses || []).slice();
   const closes = v.closesAt ? new Date(v.closesAt) : null;
@@ -448,16 +570,20 @@ async function viewAdminTripEdit(id) {
           <div class="field">
             <label for="t-dest">Going to</label>
             <input id="t-dest" maxlength="120" value="${v.destination}" placeholder="Lewiston High School, 156 East Ave" autocomplete="off" required>
+            ${spotRow('t-dest', 'where the trip goes')}
           </div>
           <div class="field">
             <label for="t-pickup">Pick up at <span class="muted">(optional)</span></label>
             <input id="t-pickup" maxlength="120" value="${v.pickup}" placeholder="Bartlett High School, gym door" autocomplete="off">
+            ${spotRow('t-pickup', 'the pick-up')}
           </div>
           <div class="field">
             <label for="t-date">Day</label>
             <input type="date" id="t-date" value="${v.date}" ${isNew ? raw(`min="${state.today}"`) : ''} required>
           </div>
         </div>
+        ${spotPanel('t-dest', 'Going to, on the map')}
+        ${spotPanel('t-pickup', 'Pick up at, on the map')}
         <div class="grid-3 trip-times">
           <div class="field">
             <label for="t-report">Report <span class="muted">(optional)</span></label>
@@ -508,11 +634,14 @@ async function viewAdminTripEdit(id) {
     layout: t ? 'wide' : undefined,
     html: html`
       <a class="back" href="#/admin/trips">${I.back}Trips</a>
-      <section class="page-head">
-        ${t ? html`<p class="eyebrow">${fmtLongDay(t.date)}</p>` : ''}
-        <h1>${t ? t.title : 'Post a trip'}</h1>
-        ${t ? html`<p class="muted">To ${t.destination}</p>`
-          : html`<p class="muted">Drivers see it on their Trips page as soon as it’s posted, and the first to sign up drive it.</p>`}
+      <section class="page-head head-row">
+        <div>
+          ${t ? html`<p class="eyebrow">${fmtLongDay(t.date)}</p>` : ''}
+          <h1>${t ? t.title : 'Post a trip'}</h1>
+          ${t ? html`<p class="muted">To ${t.destination}</p>`
+            : html`<p class="muted">Drivers see it on their Trips page as soon as it’s posted, and the first to sign up drive it.</p>`}
+        </div>
+        ${t ? html`<div class="actions"><a class="btn" id="t-directions" href="#/admin/trips/${t.id}/directions">${I.print}Directions</a></div>` : ''}
       </section>
       ${top}
       ${t ? html`
@@ -538,6 +667,10 @@ async function viewAdminTripEdit(id) {
         $('#t-close-date').value = ok ? before : '';
         $('#t-close-time').value = '15:00';
       });
+
+      const goes = spotPicker(main, 't-dest', v.spot, locked, { pin: 'The trip goes here', ask: 'Click the map where the trip goes.' }, () => picks.close());
+      const picks = spotPicker(main, 't-pickup', v.pickupSpot, locked, { pin: 'Pick up here', ask: 'Click the map where the bus picks up.' }, () => goes.close());
+      const cleanup = () => { goes.destroy(); picks.destroy(); };
 
       // buses: picked here, saved with the rest of the form. A new day or time asks the server
       // again which are free.
@@ -588,6 +721,8 @@ async function viewAdminTripEdit(id) {
           returnTime: $('#t-return').value,
           drivers: Number($('#t-drivers').value),
           buses: picked,
+          spot: goes.spot(),
+          pickupSpot: picks.spot(),
           notes: $('#t-notes').value.trim(),
           closesAt: '',
         };
@@ -611,6 +746,16 @@ async function viewAdminTripEdit(id) {
           fail(ex.message);
         }
       });
+
+      // the directions are for the trip as it was last saved
+      const asPosted = () => JSON.stringify([[...formEl.elements].map((el) => el.value), picked, goes.spot(), picks.spot()]);
+      const opened = asPosted();
+      const dirs = $('#t-directions');
+      if (dirs) {
+        dirs.addEventListener('click', (e) => {
+          if (asPosted() !== opened && !confirm('Your changes to this trip aren’t saved, so the directions won’t have them. Leave without saving?')) e.preventDefault();
+        });
+      }
 
       const act = async (btn, call, flash) => {
         btn.disabled = true;
@@ -641,7 +786,7 @@ async function viewAdminTripEdit(id) {
       // who drives: move, remove and add save right away and redraw only this panel, so the
       // trip form keeps anything typed in it
       const panel = $('#trip-drivers');
-      if (!panel || locked) return undefined;
+      if (!panel || locked) return cleanup;
       let trip = t;
       const save = async (usernames, focus) => {
         const err = panel.querySelector('#td-error');
@@ -685,7 +830,120 @@ async function viewAdminTripEdit(id) {
           save([...names, pick], ['#td-add', q('data-remove', pick)]);
         }
       });
-      return undefined;
+      return cleanup;
+    },
+  };
+}
+
+/* ---------------------------------------------------------------- the trip sheet */
+
+/* A trip on paper: its times, buses and drivers, a map, and turn-by-turn directions from the bus
+   lot to the pick-up (when it's on the map) and on to where the trip goes. "Way back" adds the
+   drive home. It borrows the route sheet's layout and its way of printing maps. */
+async function viewTripDirections(id, admin) {
+  const t = admin ? (await api('/admin/trips/' + encodeURIComponent(id))).trip
+    : (await api('/trips')).trips.find((x) => x.id === id);
+  if (!t) throw new Error('That trip isn’t posted any more.');
+  const back = admin ? `#/admin/trips/${t.id}` : '#/trips';
+  const backLink = html`<a class="back" href="${back}" data-print>${I.back}${admin ? t.title : 'Trips'}</a>`;
+  if (!t.spot) {
+    return {
+      title: `Directions: ${t.title}`,
+      html: html`${backLink}
+        <section class="page-head"><h1>${t.title}</h1><p class="muted">To ${t.destination}</p></section>
+        <div class="empty">${admin ? html`There are no directions yet, because this trip isn’t on the map. <a href="${back}">Open the trip</a>, press <strong>Place on map</strong> under Going to, and save.`
+          : 'There are no directions yet, because dispatch hasn’t put this trip on the map.'}</div>`,
+    };
+  }
+
+  const mapData = await NQMap.load();
+  const lot = busLot(mapData);
+  const from = lot ? { x: lot.x, y: lot.y, name: lot.name, title: lot.name } : null;
+  const point = (spot, name, label) => ({ x: spot.x, y: spot.y, label, name, title: name, kind: 'stop' });
+  const pickup = t.pickupSpot ? point(t.pickupSpot, t.pickup || 'the pick-up', 'A') : null;
+  const dest = point(t.spot, t.destination, pickup ? 'B' : 'A');
+  const there = { start: from, stops: [pickup, dest].filter(Boolean), end: null };
+  // on paper each place is called by its name, so the directions leave the letters out
+  const unlettered = (p) => p && { ...p, label: '' };
+  const dirsThere = { ...there, stops: there.stops.map(unlettered) };
+  const dirsBack = { start: unlettered(dest), stops: [unlettered(pickup)].filter(Boolean), end: from };
+  const shapeOf = { stops: there.stops, depot: from };
+  const drivers = admin ? t.signups.filter((s) => s.driving).map((s) => s.name) : t.names;
+  const where = (label, name, spot, letter) => html`
+    <p><strong>${letter ? `${letter} · ` : ''}${label}:</strong> ${name}${spot ? html` <span class="mono muted small">${NQMap.ror(spot.x, spot.y)}</span>` : ''}</p>`;
+  const dirsBox = (key, title) => html`
+    <div class="sheet-dirs" data-trip-dirs="${key}" ${key === 'back' ? raw('hidden') : ''}>
+      <div class="sheet-dirs-head"><strong>${title}</strong><span class="dir-sum muted"></span></div>
+      <ol class="dir-list"><li class="dir-wait muted small">Working out the drive along the streets…</li></ol>
+    </div>`;
+
+  return {
+    title: `Directions: ${t.title}`,
+    layout: 'wide',
+    html: html`
+      <div id="trip-sheet">
+        ${backLink}
+        <section class="page-head head-row" data-print>
+          <div>
+            <h1>Directions</h1>
+            <p class="muted">The drive to ${t.destination}, to print or read on a phone.</p>
+          </div>
+          <div class="actions">
+            <label class="sheet-toggle"><input type="checkbox" id="trip-back"> Way back</label>
+            <button type="button" class="btn btn-primary" id="trip-print">${I.print}Print</button>
+          </div>
+        </section>
+        <article class="rsheet trip-sheet">
+          <header class="sheet-head">
+            <div>
+              <p class="sheet-eyebrow">${brandLogo() ? html`<img class="sheet-logo" src="${brandLogo()}" alt="">` : ''}<span>${brandName()} · Trip sheet</span></p>
+              <h2>${t.title}</h2>
+              <p class="sheet-sub">To ${t.destination}</p>
+            </div>
+            <p class="sheet-run">${t.state === 'cancelled' ? html`<strong>Cancelled</strong> · ` : ''}${fmtLongDay(t.date)}</p>
+          </header>
+          <div class="sheet-facts">
+            <div><span>Report</span><strong>${fmtTime(t.reportTime) || '—'}</strong></div>
+            <div><span>Leaves</span><strong>${fmtTime(t.departTime) || '—'}</strong></div>
+            <div><span>Back about</span><strong>${fmtTime(t.returnTime) || '—'}</strong></div>
+            <div><span>${(t.buses || []).length > 1 ? 'Buses' : 'Bus'}</span><strong>${tripBuses(t) || '—'}</strong></div>
+            <div><span>${drivers.length > 1 ? 'Drivers' : 'Driver'}</span><strong>${drivers.join(', ') || '—'}</strong></div>
+            <div><span>Distance there</span><strong id="trip-dist">—</strong></div>
+          </div>
+          <div class="sheet-top ${mapShape(shapeOf).side ? 'is-side' : ''}">
+            <div class="sheet-map" id="trip-sheet-map" aria-label="Map of the drive to ${t.destination}"></div>
+            <div class="sheet-side">
+              <div class="sheet-where">
+                ${from ? where('Leave from', from.name, from) : ''}
+                ${t.pickup || pickup ? where('Pick up', t.pickup || 'On the map', pickup, pickup && pickup.label) : ''}
+                ${t.pickup && !pickup ? html`<p class="muted small">The pick-up isn’t on the map, so the directions go straight to ${t.destination}.</p>` : ''}
+                ${where('Going to', t.destination, dest, dest.label)}
+              </div>
+              ${t.notes ? html`<div class="sheet-note"><strong>Notes for drivers</strong><p>${t.notes}</p></div>` : ''}
+            </div>
+          </div>
+          ${dirsBox('there', `Directions to ${t.destination}`)}
+          ${dirsBox('back', 'Way back')}
+          <footer class="sheet-foot"><span>${t.id}</span><span>Printed ${fmtDay(state.today, true)}</span></footer>
+        </article>
+      </div>`,
+    mount(main) {
+      const page = main.querySelector('#trip-sheet');
+      const box = page.querySelector('#trip-sheet-map');
+      const dirs = (key) => page.querySelector(`[data-trip-dirs="${key}"]`);
+      const { snapshot, laterSnap, stopSnaps } = sheetSnapshots(page);
+      shapeMapBox(box, null, mapShape(shapeOf));
+      const map = NQMap.create(box, mapData, { route: there, wheel: 'ctrl', fitPad: 28 });
+      const stopPath = addStreetPath(map, there, (res) => {
+        if (res.routed) page.querySelector('#trip-dist').textContent = `${fmtDist(res.metres)} by street`;
+        fillDirections(dirs('there'), mapData, dirsThere);
+        fillDirections(dirs('back'), mapData, dirsBack);
+        shapeMapBox(box, map, mapShape(shapeOf, res.path), res.path);
+        laterSnap();
+      });
+      page.querySelector('#trip-back').addEventListener('change', (e) => { dirs('back').hidden = !e.target.checked; });
+      page.querySelector('#trip-print').addEventListener('click', () => { snapshot(); window.print(); });
+      return () => { stopSnaps(); stopPath(); map.destroy(); };
     },
   };
 }
@@ -694,6 +952,8 @@ async function viewAdminTripEdit(id) {
 
 PAGES.push(
   { re: /^#\/trips$/, view: viewTrips, tab: 'trips' },
+  { re: /^#\/trips\/(TR-[0-9A-F]{6})\/directions$/, view: (id) => viewTripDirections(id, false), tab: 'trips' },
+  { re: /^#\/admin\/trips\/(TR-[0-9A-F]{6})\/directions$/, view: (id) => viewTripDirections(id, true), tab: 'a-trips', roles: ADMIN_ONLY },
   { re: /^#\/admin\/trips$/, view: viewAdminTrips, tab: 'a-trips', roles: ADMIN_ONLY },
   { re: /^#\/admin\/trips\/new$/, view: () => viewAdminTripEdit(null), tab: 'a-trips', roles: ADMIN_ONLY },
   { re: /^#\/admin\/trips\/(TR-[0-9A-F]{6})$/, view: viewAdminTripEdit, tab: 'a-trips', roles: ADMIN_ONLY },

@@ -619,6 +619,9 @@ function weekdaysFrom(day, n) {
   return out;
 }
 
+// The bus lot: the place on the map that buses leave from.
+const busLot = (mapData) => mapData.places.find((p) => /bus (lot|depot|yard)|transportation office/i.test(p.name)) || null;
+
 const fmtDist = (metres) => `${(metres / 1609.344).toFixed(1)} mi`;
 
 /* Draws a route along the streets once the road network has loaded (until then the

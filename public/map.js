@@ -27,6 +27,9 @@
   [{ x, y, kind, title }] and lots is [{ x, y, title }]. map.setMarks([{ pts, title }]) draws
   red bands along shared stretches (or a red ring for a single point); map.fitTo(pts) shows them.
 
+  One spot on its own (where a trip goes): pass { spot: true } with a route of one stop. The map
+  opens close in on it, and the home button shows the whole map.
+
   Editing (the admin route editor): pass { editable: true, onMapClick(x, y), onStopMove(i, x, y) }.
   Stop markers can then be dragged, and a tap on the map reports where it landed.
   NQMap.describe(data, x, y) names a spot: a place, a street corner or a street.
@@ -842,7 +845,7 @@ window.NQMap = (() => {
       }
       return pts;
     }
-    const homeView = () => (route && path().length ? routeView() : layers.length ? fitView(layerPoints()) : allView());
+    const homeView = () => (opts.spot ? allView() : route && path().length ? routeView() : layers.length ? fitView(layerPoints()) : allView());
 
     function fly(tx, ty, tk) {
       if (reduce) { cx = tx; cy = ty; k = tk; clampView(); req(); return; }
@@ -867,7 +870,10 @@ window.NQMap = (() => {
       vw = box.clientWidth || 1; vh = box.clientHeight || 1;
       cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
       kmin = Math.min(vw / (X1 - X0), vh / (Y1 - Y0)) * 0.9;
-      if (!sized && vw > 1) { sized = true; [cx, cy, k] = homeView(); }
+      if (!sized && vw > 1) {
+        sized = true;
+        [cx, cy, k] = opts.spot && path().length ? [path()[0].x, path()[0].y, 0.8] : homeView();
+      }
       clampView(); req();
     });
     ro.observe(box);
@@ -1011,7 +1017,7 @@ window.NQMap = (() => {
     });
 
     function labelHome() {
-      const r = route && path().length;
+      const r = !opts.spot && route && path().length;
       const many = !r && layers.length;
       homeBtn.textContent = r ? 'Route' : many ? 'Routes' : 'All';
       homeBtn.setAttribute('aria-label', r ? 'Show the whole route' : many ? 'Show every route' : 'Show the whole map');

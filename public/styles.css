@@ -1159,7 +1159,18 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 @media (max-width: 900px) { .trip-layout { grid-template-columns: minmax(0, 1fr); } }
 .trip-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .trip-times, .trip-form fieldset > .field { margin-top: .9rem; }
-.trip-times .field { align-content: start; }
+.trip-form .grid-2 .field, .trip-times .field { align-content: start; }
+.trip-spot { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; margin: .1rem 0 0; }
+.trip-card .trip-spot { margin-top: .7rem; }
+.trip-map { height: 360px; border: 1px solid var(--line); border-radius: var(--radius); }
+.trip-card .trip-map { height: 280px; margin-top: .6rem; }
+.trip-place { margin-top: .9rem; }
+.trip-place p { margin: .4rem 0 0; }
+.trip-place .trip-map { margin-top: .35rem; }
+@media screen and (max-width: 720px) {  /* a phone gets the whole width for the map, not the route's own shape */
+  .trip-sheet .sheet-map { width: 100% !important; aspect-ratio: 1 !important; margin: .6rem 0 0; }
+  .rsheet.trip-sheet .sheet-top .sheet-side { display: block; }
+}
 .trip-buses .pick-list { margin: 0 0 .5rem; }
 .trip-buses .add-driver { margin: 0; }
 .trip-buses .select { width: auto; }
@@ -1462,6 +1473,7 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .sheet-flag { color: #000; font-weight: 600; }
   /* the drive gets its own page, so the sheet above it stays one page */
   .sheet-dirs { border: 0; padding: 0; margin: 0; break-before: page; }
+  .trip-sheet .sheet-dirs { break-before: auto; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid #bbb; }
   .sheet-dirs .dir-list { columns: 2; column-gap: 9mm; font-size: 9.5pt; }
   .sheet-dirs .dir { padding: .12rem .2rem; grid-template-columns: 1.2rem 1fr auto; }
   .sheet-dirs .dir-arrow .icon { width: .95rem; height: .95rem; }
