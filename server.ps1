@@ -67,6 +67,7 @@ $TripsFile      = Join-Path $DataDir 'trips.json'
 $MaxTripDrivers = 20         # the most drivers one trip can need
 $MaxTripSignups = 50         # drivers on a trip and on its standby list together
 $MaxTripBuses   = 20         # the most buses one trip can have
+$MaxTripRiders  = 2000       # the most passengers one trip can have
 
 # The school buses board: which buses go to which school (see "school buses board" below).
 $SchoolBusesFile = Join-Path $DataDir 'schoolbuses.json'
@@ -1315,7 +1316,7 @@ function Grant-BidAwards($Body, $Admin) {
 # changes who drives. Dispatch can add, remove and reorder drivers at any time.
 #
 # trips.json: [{ id, title, destination, pickup, date, reportTime, departTime, returnTime,
-#   drivers, buses: ["Bus 14"], spot: { x, y } | null, pickupSpot: { x, y } | null,
+#   drivers, passengers: 45 | null, buses: ["Bus 14"], spot: { x, y } | null, pickupSpot: { x, y } | null,
 #   closesAt, notes, status: open|cancelled, createdAt, createdBy, updatedAt, updatedBy,
 #   cancelledAt, cancelledBy, signups: [{ username, at, by }] }]
 # signups is in order: the first `drivers` of them drive and the rest are on standby. by is
@@ -1461,6 +1462,8 @@ function Get-TripInfo($Trip, $Ctx, [string]$Me) {
     foreach ($k in 'id', 'title', 'destination', 'pickup', 'date', 'reportTime', 'departTime', 'returnTime', 'closesAt', 'notes',
                    'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'cancelledAt', 'cancelledBy') { $out[$k] = [string]$Trip.$k }
     $out.drivers = $need
+    $out.passengers = $null
+    if ($Trip.passengers) { $out.passengers = [int]$Trip.passengers }
     foreach ($k in 'spot', 'pickupSpot') {
         $out[$k] = $null
         if ($Trip.$k) { $out[$k] = [ordered]@{ x = $Trip.$k.x; y = $Trip.$k.y } }
@@ -1589,8 +1592,9 @@ function ConvertTo-TripSpot($Body, $Old, [string]$Key) {
 }
 
 # Checks a trip from the page: { title, destination, pickup, date, reportTime, departTime,
-# returnTime, drivers, buses, spot, pickupSpot, closesAt, notes }. $Old is the trip being changed, or
-# $null for a new one. A page that doesn't send buses leaves the trip's buses as they are.
+# returnTime, drivers, passengers, buses, spot, pickupSpot, closesAt, notes }. $Old is the trip being changed, or
+# $null for a new one. A page that doesn't send passengers or buses leaves the trip's own as they
+# are; passengers of null or '' means the count isn't known.
 function ConvertTo-TripFields($Body, $Old) {
     $title = Get-CleanText $Body.title 80
     if (-not $title) { Stop-Request 400 'Say who the trip is for, like "BHS Varsity Basketball".' }
@@ -1612,6 +1616,14 @@ function ConvertTo-TripFields($Body, $Old) {
     if (-not $Old -and $start -le (Get-Date)) { Stop-Request 400 'That trip would have left already. Check the day and time.' }
     $n = ConvertTo-Number $Body.drivers
     if ($null -eq $n -or $n -ne [math]::Floor($n) -or $n -lt 1 -or $n -gt $MaxTripDrivers) { Stop-Request 400 "Drivers needed is a number from 1 to $MaxTripDrivers." }
+    $passengers = $null
+    if (@($Body.PSObject.Properties.Name) -notcontains 'passengers') {
+        if ($Old -and $Old.passengers) { $passengers = [int]$Old.passengers }
+    } elseif ($null -ne $Body.passengers -and [string]$Body.passengers -ne '') {
+        $p = ConvertTo-Number $Body.passengers
+        if ($null -eq $p -or $p -ne [math]::Floor($p) -or $p -lt 1 -or $p -gt $MaxTripRiders) { Stop-Request 400 "Passengers is a number from 1 to $MaxTripRiders. Leave it empty if you don't know yet." }
+        $passengers = [int]$p
+    }
     $buses = New-Object System.Collections.ArrayList
     $had = New-Object System.Collections.ArrayList
     if ($Old) { $had = Get-Strings $Old.buses }
@@ -1641,7 +1653,7 @@ function ConvertTo-TripFields($Body, $Old) {
     }
     return [ordered]@{
         title = $title; destination = $destination; pickup = Get-CleanText $Body.pickup 120; date = $date
-        reportTime = $report; departTime = $depart; returnTime = $back; drivers = [int]$n
+        reportTime = $report; departTime = $depart; returnTime = $back; drivers = [int]$n; passengers = $passengers
         buses = @($buses); spot = (ConvertTo-TripSpot $Body $Old 'spot'); pickupSpot = (ConvertTo-TripSpot $Body $Old 'pickupSpot')
         closesAt = $closesAt; notes = Get-CleanText $Body.notes 600
     }

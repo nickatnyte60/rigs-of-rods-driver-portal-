@@ -16,7 +16,7 @@
   After that only dispatch changes who drives.
 
   A trip from the server: { id, title, destination, pickup, date, reportTime, departTime,
-  returnTime, drivers (how many it needs), buses (['Bus 14'], the ones dispatch put on it),
+  returnTime, drivers (how many it needs), passengers (how many ride, or null), buses (['Bus 14'], the ones dispatch put on it),
   spot and pickupSpot ({ x, y }, where it goes and picks up on the map, or null when dispatch
   hasn't placed it),
   closesAt (what dispatch set, or ''), signupEnds, notes,
@@ -113,8 +113,9 @@ function tripCard(t) {
       <div class="meta">
         <span>${I.clock}${tripTimes(t)}${length ? ` · ${length}` : ''}</span>
         ${t.pickup ? html`<span>${I.pin}Pick up at ${t.pickup}</span>` : ''}
+        ${t.passengers ? html`<span>${I.riders}${plural(t.passengers, 'passenger')}</span>` : ''}
         ${tripBuses(t) ? html`<span>${I.bus}${tripBuses(t)}</span>` : ''}
-        <span>${I.riders}${who}</span>
+        <span>${I.user}${who}</span>
       </div>
       ${t.spot && !cancelled ? html`
         <p class="trip-spot"><button type="button" class="btn btn-small" data-trip-map="${t.id}" aria-expanded="false">${I.map}Show on map</button><a class="btn btn-small" href="#/trips/${t.id}/directions">${I.print}Directions</a><span class="muted small mono">${NQMap.ror(t.spot.x, t.spot.y)}</span></p>
@@ -326,7 +327,7 @@ async function viewAdminTrips() {
               ${upcoming.map((t) => html`
                 <tr>
                   <td class="nowrap">${dayCell(t)}</td>
-                  <td><a href="#/admin/trips/${t.id}"><strong>${t.title}</strong></a><div class="muted small">To ${t.destination}</div>${t.spot ? html`<a class="small" href="#/admin/trips/${t.id}/directions">Directions</a>` : ''}</td>
+                  <td><a href="#/admin/trips/${t.id}"><strong>${t.title}</strong></a><div class="muted small">To ${t.destination}</div>${t.passengers ? html`<div class="muted small">${plural(t.passengers, 'passenger')}</div>` : ''}${t.spot ? html`<a class="small" href="#/admin/trips/${t.id}/directions">Directions</a>` : ''}</td>
                   <td class="small">${tripTimes(t)}</td>
                   <td>${tripDriversCell(t)}</td>
                   <td>${tripBusesCell(t)}</td>
@@ -522,7 +523,7 @@ async function viewAdminTripEdit(id) {
   const data = isNew ? null : await api('/admin/trips/' + encodeURIComponent(id));
   const t = isNew ? null : data.trip;
   const everyone = isNew ? [] : data.drivers;
-  const v = t || { title: '', destination: '', pickup: '', date: '', reportTime: '', departTime: '', returnTime: '', drivers: 1, buses: [], spot: null, pickupSpot: null, closesAt: '', notes: '' };
+  const v = t || { title: '', destination: '', pickup: '', date: '', reportTime: '', departTime: '', returnTime: '', drivers: 1, passengers: null, buses: [], spot: null, pickupSpot: null, closesAt: '', notes: '' };
   let fleet = (await api(tripBusQuery(v))).buses;
   const picked = (v.buses || []).slice();
   const closes = v.closesAt ? new Date(v.closesAt) : null;
@@ -599,6 +600,10 @@ async function viewAdminTripEdit(id) {
           </div>
         </div>
         <div class="grid-2 trip-times">
+          <div class="field">
+            <label for="t-passengers">Passengers <span class="muted">(optional)</span></label>
+            <input type="number" id="t-passengers" min="1" max="2000" step="1" value="${v.passengers || ''}" placeholder="45" inputmode="numeric">
+          </div>
           <div class="field">
             <label for="t-drivers">Drivers needed</label>
             <input type="number" id="t-drivers" min="1" max="20" step="1" value="${v.drivers}" required>
@@ -720,6 +725,7 @@ async function viewAdminTripEdit(id) {
           departTime: $('#t-depart').value,
           returnTime: $('#t-return').value,
           drivers: Number($('#t-drivers').value),
+          passengers: $('#t-passengers').value.trim() ? Number($('#t-passengers').value) : null,
           buses: picked,
           spot: goes.spot(),
           pickupSpot: picks.spot(),
@@ -731,6 +737,7 @@ async function viewAdminTripEdit(id) {
         if (!body.date) return fail('Pick the day of the trip.', '#t-date');
         if (!body.departTime) return fail('Enter when the trip leaves.', '#t-depart');
         if (!Number.isInteger(body.drivers) || body.drivers < 1 || body.drivers > 20) return fail('Drivers needed is a number from 1 to 20.', '#t-drivers');
+        if (!$('#t-passengers').validity.valid) return fail('Passengers is a number from 1 to 2000. Leave it empty if you don’t know yet.', '#t-passengers');
         const closeDay = $('#t-close-date').value;
         if (closeDay) body.closesAt = momentFrom(closeDay, $('#t-close-time').value);
         if (t && body.drivers < t.filled && !confirm(`${plural(t.filled - body.drivers, 'driver')} on this trip will move to standby. Save anyway?`)) return;
@@ -918,6 +925,7 @@ async function viewTripDirections(id, admin) {
                 ${t.pickup || pickup ? where('Pick up', t.pickup || 'On the map', pickup, pickup && pickup.label) : ''}
                 ${t.pickup && !pickup ? html`<p class="muted small">The pick-up isn’t on the map, so the directions go straight to ${t.destination}.</p>` : ''}
                 ${where('Going to', t.destination, dest, dest.label)}
+                ${t.passengers ? html`<p><strong>Passengers:</strong> ${t.passengers}</p>` : ''}
               </div>
               ${t.notes ? html`<div class="sheet-note"><strong>Notes for drivers</strong><p>${t.notes}</p></div>` : ''}
             </div>
