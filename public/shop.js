@@ -431,6 +431,7 @@ const BUS_MODELS = {
 const busHref = (bus) => '#/shop/buses/edit/' + encodeURIComponent(bus);
 
 async function viewShopBuses() {
+  state.busFrom = ''; // the add and edit pages come back here
   const fleet = await api('/shop/fleet');
   const out = fleet.filter((b) => !b.inService).length;
   return {
@@ -507,6 +508,7 @@ async function viewShopBuses() {
 async function viewShopBusForm(name) {
   const isNew = !name;
   const fleet = await api('/shop/fleet');
+  const back = state.busFrom || '#/shop/buses'; // the page they came from: this list, or dispatch's cards
   const b = isNew ? { bus: '', make: '', model: '', year: null } : fleet.find((x) => x.bus === name);
   if (!b) throw new Error(`${name} isn’t in the fleet.`);
   const makes = [...new Set(Object.keys(BUS_MODELS).concat(fleet.map((x) => x.make).filter(Boolean)))].sort();
@@ -516,7 +518,7 @@ async function viewShopBusForm(name) {
   return {
     title: isNew ? 'Add bus' : `Edit ${b.bus}`,
     html: html`
-      <a class="back" href="#/shop/buses">${I.back}Buses</a>
+      <a class="back" href="${back}">${I.back}${state.busFrom ? 'Bus roster' : 'Buses'}</a>
       <section class="page-head">
         <h1>${isNew ? 'Add a bus' : b.bus}</h1>
         <p class="muted">${isNew ? 'New buses show up on the roster board, so dispatch can put them on runs.' : busLabel(b) || 'No make or model yet.'}</p>
@@ -542,10 +544,22 @@ async function viewShopBusForm(name) {
             <input id="b-model" maxlength="40" value="${b.model || ''}" list="b-models" placeholder="Vision" autocomplete="off">
             <datalist id="b-models">${modelsFor(b.make).map((m) => html`<option value="${m}"></option>`)}</datalist>
           </div>
+          <div class="field">
+            <label for="b-seats">Passengers <span class="muted">(how many it seats)</span></label>
+            <input id="b-seats" type="number" min="1" max="120" step="1" value="${b.seats || ''}" placeholder="72">
+          </div>
+          <div class="field">
+            <label for="b-plate">Plate or unit number</label>
+            <input id="b-plate" maxlength="15" value="${b.plate || ''}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="b-vin">VIN</label>
+            <input id="b-vin" class="mono" maxlength="20" value="${b.vin || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          </div>
         </div>
         <div class="form-error" id="bus-error" role="alert" hidden></div>
         <div class="form-actions">
-          <a class="btn btn-ghost" href="#/shop/buses">Cancel</a>
+          <a class="btn btn-ghost" href="${back}">Cancel</a>
           <button type="submit" class="btn btn-primary btn-lg">${isNew ? 'Add bus' : 'Save'}</button>
         </div>
       </form>`,
@@ -565,13 +579,19 @@ async function viewShopBusForm(name) {
         const year = $('#b-year').value.trim();
         if (!bus) return fail('Enter the bus number.', '#b-bus');
         if (year && (!/^\d{4}$/.test(year) || Number(year) < 1950 || Number(year) > nextYear + 1)) return fail(`Enter a year from 1950 to ${nextYear + 1}.`, '#b-year');
+        if (!$('#b-seats').validity.valid) return fail('Passengers is a number from 1 to 120.', '#b-seats');
+        const vin = $('#b-vin').value.replace(/[\s-]/g, '').toUpperCase();
+        if (vin && !/^[A-Z0-9]{5,17}$/.test(vin)) return fail('A VIN is letters and numbers only, up to 17 of them.', '#b-vin');
         try {
           const saved = await api('/shop/buses', {
             method: 'POST',
-            body: { bus, make: $('#b-make').value.trim(), model: $('#b-model').value.trim(), year, isNew },
+            body: {
+              bus, make: $('#b-make').value.trim(), model: $('#b-model').value.trim(), year, isNew,
+              seats: $('#b-seats').value.trim(), plate: $('#b-plate').value.trim(), vin,
+            },
           });
           state.flash = isNew ? `${saved.bus} added to the fleet.` : `${saved.bus} saved.`;
-          location.hash = '#/shop/buses';
+          location.hash = back;
         } catch (ex) { if (!(ex instanceof AuthError)) fail(ex.message); }
       });
     },

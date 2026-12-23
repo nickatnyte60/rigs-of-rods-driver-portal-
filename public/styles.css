@@ -1310,6 +1310,52 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
 .dir-wait { display: block; padding: .35rem 0; border-top: 1px solid var(--line); }
 .dir-list .dir-wait:first-child { border-top: 0; }
 
+/* ---------- the fleet as cards, and the fleet roster on paper ---------- */
+.fleet-filters { margin-bottom: 1rem; }
+.fleet-filter { cursor: pointer; font: inherit; font-size: .9rem; font-weight: 600; padding: .35rem .85rem; }
+.fleet-filter span { color: var(--muted); font-weight: 500; margin-left: .15rem; }
+.fleet-filter[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
+.fleet-filter[aria-pressed="true"] span { color: inherit; opacity: .75; }
+.fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); gap: 1rem; }
+.fleet-card { display: flex; flex-direction: column; padding: 0; min-width: 0; }
+.fleet-top { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .5rem .75rem; padding: 1rem 1.1rem .9rem; }
+.fleet-no {
+  flex: none; display: grid; align-content: center; justify-items: center; min-width: 3.4rem; min-height: 3.1rem; padding: .3rem .5rem;
+  border-radius: 11px; background: #123a45; color: #fff; line-height: 1.1;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.fleet-no small { font-size: .62rem; text-transform: uppercase; letter-spacing: .12em; opacity: .8; }
+.fleet-no b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.fleet-no .is-word { font-size: .85rem; }
+.fleet-what { display: grid; gap: .1rem; flex: 1 1 8rem; min-width: 0; font-size: .95rem; }
+.fleet-what .muted { font-size: .85rem; }
+.fleet-why { margin: 0; padding: 0 1.1rem .8rem; font-size: .88rem; font-weight: 600; color: var(--warn); }
+.fleet-facts { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 1rem; margin: 0; padding: .95rem 1.1rem; border-top: 1px solid var(--line); flex: 1; align-content: start; }
+.fleet-facts dt { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.fleet-facts dd { margin: .1rem 0 0; font-size: .95rem; overflow-wrap: anywhere; }
+.fleet-facts .chip { text-decoration: none; }
+.fleet-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .3rem .75rem; padding: .55rem .7rem .55rem 1.1rem; border-top: 1px solid var(--line); }
+.fleet-vin { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+.fleet-acts { display: flex; margin-left: auto; }
+
+.fleet-paper { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.6rem 1.75rem 1.2rem; }
+.fleet-paper-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; padding-bottom: 1rem; margin-bottom: 1.2rem; border-bottom: 2px solid #123a45; }
+.fleet-paper-head h2 { font-size: 1.5rem; margin: .1rem 0 .15rem; }
+.fleet-paper-when { display: grid; align-content: start; text-align: right; font-size: .85rem; color: var(--muted); }
+.fleet-paper-when strong { color: var(--ink); }
+.fleet-paper .fleet-grid { grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); gap: .8rem; }
+.fleet-paper .fleet-grid.is-one { max-width: 26rem; }
+.fleet-paper .fleet-card { border: 1px solid var(--line); border-radius: 10px; }
+.fleet-paper .fleet-top { padding: .8rem .85rem .7rem; }
+.fleet-paper .fleet-why { padding: 0 .85rem .6rem; }
+.fleet-paper .fleet-facts { padding: .7rem .85rem; gap: .55rem 1rem; }
+.fleet-paper .fleet-foot { padding: .5rem .85rem; }
+.fleet-paper .chip { background: none; padding: 0; border: 0; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.fleet-paper-foot { margin-top: 1.1rem; font-size: .8rem; color: var(--muted); }
+.fleet-table { width: 100%; min-width: 44rem; border-collapse: collapse; font-size: .9rem; }
+.fleet-table th { text-align: left; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: .4rem .5rem; border-bottom: 1px solid var(--ink-2); }
+.fleet-table td { padding: .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+
 /* ---------- the bus lot ----------
    Each row is a strip of asphalt with painted stalls; a bus in one is school-bus yellow. */
 .lot { display: grid; gap: 1rem; }
@@ -1455,6 +1501,32 @@ th[aria-sort="descending"] .sort-btn::after { content: "▼"; opacity: .9; }
   .board-wrap { overflow: visible; border-color: #999; }
   .board th, .board td { border-color: #999; min-width: 0; }
   .board td.is-mine, .board td.is-mine-out { background: none; color: inherit; }
+  .fleet-paper { border: 0; padding: 0; box-shadow: none; font-size: 9.5pt; }
+  .fleet-paper .fleet-grid { grid-template-columns: 1fr 1fr; }
+  .fleet-paper .fleet-grid.is-one { grid-template-columns: 1fr; max-width: 100mm; }
+  .fleet-paper .fleet-card { break-inside: avoid; border-color: #999; }
+  /* six cards to a page */
+  .fleet-paper-head { padding-bottom: .5rem; margin-bottom: .7rem; }
+  .fleet-paper .fleet-grid { gap: .6rem; }
+  .fleet-paper .fleet-top { padding: .5rem .7rem .45rem; flex-wrap: nowrap; }
+  .fleet-paper .fleet-no { min-height: 2.6rem; min-width: 3rem; }
+  .fleet-paper .fleet-what { font-size: .84rem; line-height: 1.3; }
+  .fleet-paper .fleet-what .muted { font-size: .76rem; }
+  .fleet-paper .chip { flex: none; font-size: .66rem; }
+  .fleet-paper .fleet-why { padding: 0 .7rem .4rem; font-size: .76rem; line-height: 1.3; color: #000; }
+  .fleet-paper .fleet-facts { padding: .45rem .7rem; gap: .3rem .8rem; border-color: #ccc; }
+  .fleet-paper .fleet-facts dt { font-size: .6rem; }
+  .fleet-paper .fleet-facts dd { margin: 0; font-size: .84rem; }
+  .fleet-paper .fleet-foot { padding: .3rem .7rem; border-color: #ccc; }
+  .fleet-paper .fleet-vin { font-size: .72rem; }
+  .fleet-table { min-width: 0; font-size: 8.5pt; }
+  .fleet-table .small { font-size: 7.5pt; line-height: 1.3; }
+  .fleet-table td:first-child, .fleet-table .fleet-vin { white-space: nowrap; }
+  .fleet-table .fleet-vin { font-size: 7pt; }
+  .fleet-table th { border-color: #000; }
+  .fleet-table td { border-color: #bbb; padding: .3rem .35rem; }
+  .fleet-table thead { display: table-header-group; }
+  .fleet-table tr { break-inside: avoid; }
   .lot-row { padding: .3rem 0; border: 0 !important; }
   .stalls { background: none; padding: 0; border-top: 0; }
   .stall { color: #000; border-color: #000; min-height: 4rem; break-inside: avoid; }

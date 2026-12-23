@@ -2498,8 +2498,9 @@ function Get-Fleet {
         if (-not $map.Contains($key)) {
             $map[$key] = [pscustomobject][ordered]@{
                 bus = $Name; make = ''; model = ''; year = $null; use = ''
+                seats = $null; plate = ''; vin = ''
                 inService = $true; reason = ''; since = ''; by = ''
-                openOrders = 0; urgentOrders = 0; odometer = $null; lastInspection = $null
+                openOrders = 0; urgentOrders = 0; workingOrders = 0; odometer = $null; lastInspection = $null
             }
         }
         return $map[$key]
@@ -2526,6 +2527,7 @@ function Get-Fleet {
             # "11/10/2026 08:00:00", which the pages can't read. Send it back the way it was stored.
             $b.since = if ($f.since -is [datetime]) { Get-Stamp $f.since } else { [string]$f.since }
             $b.make = [string]$f.make; $b.model = [string]$f.model; $b.year = $f.year; $b.use = [string]$f.use
+            $b.seats = $f.seats; $b.plate = [string]$f.plate; $b.vin = [string]$f.vin
         }
     }
     foreach ($w in (Read-JsonList $WorkOrdersFile)) {
@@ -2533,6 +2535,7 @@ function Get-Fleet {
         if ($b -and $w.status -ne 'done') {
             $b.openOrders++
             if ($w.priority -eq 'urgent') { $b.urgentOrders++ }
+            if ($w.status -in 'working', 'parts') { $b.workingOrders++ }   # the shop has started on it
         }
     }
     foreach ($kind in 'pre', 'post') {
@@ -2558,8 +2561,8 @@ function Get-Fleet {
     return ,@($map.Values | Sort-Object $byNumber, bus)
 }
 
-# Details of a bus. { bus, make, model, year, use, isNew } - isNew refuses a bus number that
-# already exists. use is 'spare' or 'runs' (a bus that drives routes); empty means not set.
+# Details of a bus. { bus, make, model, year, use, seats, plate, vin, isNew } - isNew refuses a bus
+# number that already exists. seats is how many passengers it takes. use is 'spare' or 'runs' (a bus that drives routes); empty means not set.
 # Only the fields sent are changed. A bus's number can't be changed: routes and inspections use it.
 function Save-BusDetails($Body) {
     $bus = ConvertTo-BusName (Get-CleanText $Body.bus 20)
@@ -2575,6 +2578,14 @@ function Save-BusDetails($Body) {
     }
     $use = (Get-CleanText $Body.use 10).ToLowerInvariant()
     if ($use -and $use -notin 'spare', 'runs') { Stop-Request 400 'A bus is either a spare or on runs.' }
+    $seats = $null
+    if ((Get-CleanText $Body.seats 6) -ne '') {
+        $n = ConvertTo-Number $Body.seats
+        if ($null -eq $n -or $n -ne [math]::Floor($n) -or $n -lt 1 -or $n -gt 120) { Stop-Request 400 'Passengers is a number from 1 to 120.' }
+        $seats = [int]$n
+    }
+    $vin = ((Get-CleanText $Body.vin 40) -replace '[\s-]', '').ToUpperInvariant()
+    if ($vin -and $vin -notmatch '^[A-Z0-9]{5,17}$') { Stop-Request 400 'A VIN is letters and numbers only, up to 17 of them.' }
     if ($Body.isNew -eq $true) {
         foreach ($b in (Get-Fleet)) { if ($b.bus -eq $bus) { Stop-Request 409 "$bus is already in the fleet." } }
     }
@@ -2589,6 +2600,9 @@ function Save-BusDetails($Body) {
     if ($sent -contains 'model') { Set-Prop $rec 'model' (Get-CleanText $Body.model 40) }
     if ($sent -contains 'year') { Set-Prop $rec 'year' $year }
     if ($sent -contains 'use') { Set-Prop $rec 'use' $use }
+    if ($sent -contains 'seats') { Set-Prop $rec 'seats' $seats }
+    if ($sent -contains 'plate') { Set-Prop $rec 'plate' (Get-CleanText $Body.plate 15) }
+    if ($sent -contains 'vin') { Set-Prop $rec 'vin' $vin }
     if ($Body.isNew -eq $true -and $rec.removed -eq $true) {
         # adding back a bus that was deleted: it starts fresh, in service
         Set-Prop $rec 'removed' $false; Set-Prop $rec 'removedAt' ''; Set-Prop $rec 'removedBy' ''

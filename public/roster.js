@@ -773,6 +773,9 @@ const BUS_PASTE_HEADS = {
   model: /^model$/,
   makeModel: /^(make ?(\/|and|&) ?model|description)$/,
   status: /^(status|use|spare ?(\/|or) ?(on )?runs)$/,
+  seats: /^(seats|passengers|capacity|seating( capacity)?)$/,
+  plate: /^(plate|license|license ?plate|plate ?(#|no\.?|num|number)|tag)$/,
+  vin: /^vin ?(#|no\.?|num|number)?$/,
 };
 const BUS_PASTE_ORDER = ['bus', 'year', 'make', 'model', 'status'];
 
@@ -850,6 +853,10 @@ function parseBusSheet(text, fleet) {
       notes.push(`year “${r.year}” left out`);
       r.year = '';
     }
+    r.seats = get('seats'); r.plate = get('plate'); r.vin = get('vin').replace(/[\s-]/g, '').toUpperCase();
+    if (r.seats && !(/^\d{1,3}$/.test(r.seats) && Number(r.seats) >= 1 && Number(r.seats) <= 120)) { notes.push(`passengers “${r.seats}” left out`); r.seats = ''; }
+    if (r.plate.length > 15) { notes.push('plate is too long, left out'); r.plate = ''; }
+    if (r.vin && !/^[A-Z0-9]{5,17}$/.test(r.vin)) { notes.push(`VIN “${r.vin}” left out`); r.vin = ''; }
     const st = useOf(get('status'));
     r.use = st.use;
     if (st.note) notes.push(st.note);
@@ -858,11 +865,11 @@ function parseBusSheet(text, fleet) {
     const key = r.bus.toLowerCase();
     if (seen.has(key)) { notes.unshift('listed twice; the first row is used'); return r; }
     seen.add(key);
-    const fields = { year: r.year, make: r.make, model: r.model, use: r.use };
+    const fields = { year: r.year, make: r.make, model: r.model, use: r.use, seats: r.seats, plate: r.plate, vin: r.vin };
     const body = { bus: r.bus };
     if (found.info) {
       for (const [k, v] of Object.entries(fields)) {
-        if (v && v !== String(found.info[k] ?? '')) { body[k] = v; r.changes.push(k === 'use' ? 'status' : k); }
+        if (v && v !== String(found.info[k] ?? '')) { body[k] = v; r.changes.push({ use: 'status', seats: 'passengers', vin: 'VIN' }[k] || k); }
       }
       r.action = r.changes.length ? 'update' : 'same';
     } else {
@@ -884,7 +891,7 @@ function busPasteDialog(fleet) {
       <form method="dialog">
         <h2>Paste buses from a spreadsheet</h2>
         <p class="muted small">Copy the rows in Excel or Google Sheets and paste them below, or choose a CSV file.
-          With a header row, columns are matched by name: Bus, Year, Make, Model (or one Make / model column) and Status.
+          With a header row, columns are matched by name: Bus, Year, Make, Model (or one Make / model column), Status, Passengers, Plate and VIN.
           Without one, the order is Bus, Year, Make, Model, Status. Only the bus number is needed, and Status is Spare or On runs.
           Buses already in the fleet get the details you paste; blank cells leave them as they are.</p>
         <div class="field paste-file">
@@ -1090,10 +1097,13 @@ async function viewBusRoster() {
     layout: 'wide',
     html: html`
       <div id="bus-roster">
-        <section class="page-head">
-          <h1>Bus roster</h1>
-          <p class="muted">Every bus and who drives it on each run, day by day. Pick a run or a driver in a cell; changes save as you go
-            and are for this day only. To change a route's usual bus or driver for the year, edit the route.</p>
+        <section class="page-head head-row">
+          <div>
+            <h1>Bus roster</h1>
+            <p class="muted">Every bus and who drives it on each run, day by day. Pick a run or a driver in a cell; changes save as you go
+              and are for this day only. To change a route's usual bus or driver for the year, edit the route.</p>
+          </div>
+          ${fleetTabs('table')}
         </section>
         <div class="toolbar">
           <button type="button" class="btn btn-small" data-day="-1" aria-label="Previous day">${I.back}</button>
@@ -1109,6 +1119,7 @@ async function viewBusRoster() {
           <span class="sheet-status" id="br-status" role="status">All changes saved</span>
           <button type="button" class="btn btn-small" id="br-paste">Paste from a spreadsheet</button>
           <button type="button" class="btn btn-small" id="br-csv">Download CSV</button>
+          <a class="btn btn-small" href="#/admin/buses/print/table">${I.print}Print roster</a>
         </div>
         <p class="muted small sheet-summary" id="br-summary"></p>
         <datalist id="br-makes">${makes.map((m) => html`<option value="${m}"></option>`)}</datalist>
@@ -1283,7 +1294,7 @@ async function viewBusRoster() {
               fleet.push(info);
               busInfo.set(saved.bus, info);
             }
-            Object.assign(info, { make: saved.make || '', model: saved.model || '', year: saved.year ?? null, use: saved.use || '' });
+            Object.assign(info, { make: saved.make || '', model: saved.model || '', year: saved.year ?? null, use: saved.use || '', seats: saved.seats ?? null, plate: saved.plate || '', vin: saved.vin || '' });
             done++;
           } catch (ex) {
             pending--;

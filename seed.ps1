@@ -316,9 +316,9 @@ $workOrders = @(
             [ordered]@{ at = (Get-SeedStamp 3 '14:40'); by = 'Sam Ortiz'; change = 'Status: Waiting on parts'; note = 'Rebuilt transmission ordered. Supplier says about a week.' }))
 )
 $fleet = @(
-    [ordered]@{ bus = 'Bus 7'; make = 'Thomas Built Buses'; model = 'Saf-T-Liner C2'; year = 2018; inService = $true; reason = ''; since = (Get-SeedStamp 30 '08:00'); by = 'Sam Ortiz' },
-    [ordered]@{ bus = 'Bus 14'; make = 'Blue Bird'; model = 'Vision'; year = 2021; inService = $true; reason = ''; since = (Get-SeedStamp 1 '06:20'); by = 'Sam Ortiz' },
-    [ordered]@{ bus = 'Bus 22'; make = 'IC Bus'; model = 'CE Series'; year = 2012; inService = $false; reason = 'Transmission slipping. Waiting on a rebuilt transmission.'; since = (Get-SeedStamp 3 '10:15'); by = 'Sam Ortiz' }
+    [ordered]@{ bus = 'Bus 7'; make = 'Thomas Built Buses'; model = 'Saf-T-Liner C2'; year = 2018; seats = 77; plate = 'BUS-007'; vin = 'DEMO00000000BUS07'; inService = $true; reason = ''; since = (Get-SeedStamp 30 '08:00'); by = 'Sam Ortiz' },
+    [ordered]@{ bus = 'Bus 14'; make = 'Blue Bird'; model = 'Vision'; year = 2021; seats = 72; plate = 'BUS-014'; vin = 'DEMO00000000BUS14'; inService = $true; reason = ''; since = (Get-SeedStamp 1 '06:20'); by = 'Sam Ortiz' },
+    [ordered]@{ bus = 'Bus 22'; make = 'IC Bus'; model = 'CE Series'; year = 2012; seats = 71; plate = 'BUS-022'; vin = 'DEMO00000000BUS22'; inService = $false; reason = 'Transmission slipping. Waiting on a rebuilt transmission.'; since = (Get-SeedStamp 3 '10:15'); by = 'Sam Ortiz' }
 )
 
 # ---------- the rider roster: students on each route line ----------
