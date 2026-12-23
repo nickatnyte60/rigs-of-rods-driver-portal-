@@ -440,6 +440,7 @@ function ensureShell(tab) {
       <main id="main" class="main" tabindex="-1" data-role="${role}"></main>`.s;
     document.getElementById('signout').addEventListener('click', signOut);
     main = document.getElementById('main');
+    if (role === 'admin') watchTimeOff(); // the count on the Roster tab, and word of a new call-out
   }
   for (const a of app.querySelectorAll('.tabs a')) {
     if (a.dataset.tab === tab || (a.dataset.also && a.dataset.also === tab)) a.setAttribute('aria-current', 'page');
@@ -761,8 +762,9 @@ function busOutCards(buses, fleet) {
 }
 
 async function viewHome() {
-  const [routes, pretrips, posttrips, fleet, cal, bid, trips, book] = await Promise.all([
+  const [routes, pretrips, posttrips, fleet, cal, bid, trips, book, , off] = await Promise.all([
     api('/routes'), api('/pretrips'), api('/posttrips'), api('/fleet'), api('/calendar'), api('/bid'), api('/trips'), api('/handbook'), loadLotSpots(),
+    api('/timeoff').catch(() => null),
   ]);
   const todays = routes.filter((r) => r.date === state.today);
   const next = routes.find((r) => r.date > state.today);
@@ -777,10 +779,17 @@ async function viewHome() {
   return {
     title: 'Home',
     html: html`
-      <section class="page-head">
-        <p class="eyebrow">${fmtDay(state.today, true)}</p>
-        <h1>${greeting}, ${firstName}</h1>
+      <section class="page-head head-row">
+        <div>
+          <p class="eyebrow">${fmtDay(state.today, true)}</p>
+          <h1>${greeting}, ${firstName}</h1>
+        </div>
+        <div class="actions home-off">
+          <a class="btn btn-small" href="#/callout">${I.phone}Call out</a>
+          <a class="btn btn-small" href="#/timeoff">${I.calendar}Time off</a>
+        </div>
       </section>
+      ${offHomeCards(off)}
       ${busOutCards(buses, fleet)}
       ${pretripStatusCard(pt)}
       ${pt ? posttripStatusCard(todays, done) : ''}

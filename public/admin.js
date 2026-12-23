@@ -81,9 +81,9 @@ function posttripChip(r, post) {
 
 async function viewAdminHome() {
   const today = state.today;
-  const [routes, pretrips, posttrips, fleet, cal, bid, trips] = await Promise.all([
+  const [routes, pretrips, posttrips, fleet, cal, bid, trips, off] = await Promise.all([
     api(`/admin/routes?from=${today}&to=${today}`), api('/admin/pretrips'), api('/admin/posttrips'), api('/shop/fleet'), api('/calendar'), api('/admin/bid'),
-    api('/admin/trips'),
+    api('/admin/trips'), api('/admin/timeoff/count').catch(() => null),
   ]);
   const noSchool = noSchoolReason(cal, today);
   const busOut = new Map(fleet.filter((b) => !b.inService).map((b) => [b.bus, b]));
@@ -129,6 +129,7 @@ async function viewAdminHome() {
             <span>${runsOnOutBus.map((r) => `${r.name} (${r.vehicle})`).join(' · ')}. Assign a spare bus in the route.</span>
           </div>
         </div>` : ''}
+      ${adminOffCard(off)}
       ${adminBidCard(bid, true)}
       ${adminTripsCard(trips)}
 

@@ -51,6 +51,7 @@ function tripLength(t) {
 // "your Route 7 PM (2:05 – 3:35 PM)" or "the Band festival trip (4:30 – 10:00 PM)";
 // own: false leaves out "your" (for dispatch)
 function tripConflictText(c, own = true) {
+  if (c.kind === 'off') return own ? 'your time off' : 'their time off';
   const span = c.from && c.to ? `${fmtTime(c.from)} – ${fmtTime(c.to)}` : c.from ? `from ${fmtTime(c.from)}` : '';
   const what = c.kind === 'route' ? `${own ? 'your ' : ''}${c.name}` : `the ${c.name} trip`;
   return span ? `${what} (${span})` : what;

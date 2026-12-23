@@ -164,6 +164,7 @@ function rosterTabs(active) {
       <a href="#/admin/students" ${active === 'students' ? raw('aria-current="page"') : ''}>${I.riders}Students</a>
       <a href="#/admin/schools" ${active === 'schools' ? raw('aria-current="page"') : ''}>${I.list}Buses by school</a>
       <a href="#/admin/lot" ${active === 'lot' ? raw('aria-current="page"') : ''}>${I.pin}Bus lot</a>
+      <a href="#/admin/timeoff" ${active === 'timeoff' ? raw('aria-current="page"') : ''}>${I.calendar}Time off</a>
     </nav>`;
 }
 
@@ -178,9 +179,12 @@ function runWindow(r) {
 
 async function viewAdminRoster() {
   const day = adminDay();
-  const [routes, people, fleet, cal] = await Promise.all([api(`/admin/routes?from=${day}&to=${day}`), api('/admin/drivers'), api('/shop/fleet'), api('/calendar')]);
+  const [routes, people, fleet, cal, offList] = await Promise.all([api(`/admin/routes?from=${day}&to=${day}`), api('/admin/drivers'), api('/shop/fleet'), api('/calendar'),
+    api('/admin/timeoff/day?day=' + day).catch(() => [])]);
   const drivers = people.filter((p) => p.role === 'driver').sort((a, b) => a.name.localeCompare(b.name));
   const nameOf = (u) => (people.find((p) => p.username === u) || { name: u }).name;
+  // someone who called out or has the day off (timeoff.js), for a run or, with none given, at all
+  const offOf = (u, r) => offList.find((o) => o.username === u && (!r || !o.part || o.part === r.run));
   const busInfo = new Map(fleet.map((b) => [b.bus, b]));
   const buses = [...new Set(fleet.map((b) => b.bus).concat(routes.map((r) => r.vehicle)))].sort(naturalSort);
   const byId = new Map(routes.map((r) => [r.id, r]));
@@ -198,6 +202,10 @@ async function viewAdminRoster() {
       if (a.username === b.username) { note(a.id, `Driver also on ${b.name}`); note(b.id, `Driver also on ${a.name}`); }
       if (a.vehicle === b.vehicle) { note(a.id, `${a.vehicle} also on ${b.name}`); note(b.id, `${b.vehicle} also on ${a.name}`); }
     }
+  }
+  for (const r of routes) {
+    const o = offOf(r.username, r);
+    if (o) note(r.id, `${nameOf(r.username)} ${o.kind === 'callout' ? 'called out' : 'is off'}`);
   }
   // buses in service with no other run at the same time as r
   const freeFor = (r) => fleet.filter((b) => b.inService && b.bus !== r.vehicle
@@ -259,7 +267,7 @@ async function viewAdminRoster() {
                         <label class="sr-only" for="drv-${r.id}">Driver for ${r.name} on this day</label>
                         <select id="drv-${r.id}" class="select" data-field="username">
                           ${drivers.some((d) => d.username === r.username) ? '' : html`<option value="${r.username}" selected>${r.username} (removed)</option>`}
-                          ${drivers.map((d) => html`<option value="${d.username}" ${d.username === r.username ? raw('selected') : ''}>${d.name}</option>`)}
+                          ${drivers.map((d) => html`<option value="${d.username}" ${d.username === r.username ? raw('selected') : ''}>${d.name}${offOf(d.username, r) ? ' (off)' : ''}</option>`)}
                         </select>
                         ${subbed ? html`<div class="usual">Sub for this day · usually ${nameOf(r.usual.username)}</div>` : ''}
                       </td>
@@ -316,7 +324,7 @@ async function viewAdminRoster() {
                 return html`
                   <li>
                     <strong>${d.name}</strong>
-                    ${runs.length ? '' : html`<span class="chip chip-plain">Off</span>`}
+                    ${offOf(d.username) ? html`<span class="chip chip-bad">${offOf(d.username).kind === 'callout' ? 'Called out' : 'Time off'}</span>` : runs.length ? '' : html`<span class="chip chip-plain">Off</span>`}
                     <span class="muted small">${runs.length ? runs.join(', ') : 'No runs this day'}</span>
                   </li>`;
               })}

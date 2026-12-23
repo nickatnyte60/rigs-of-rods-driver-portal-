@@ -516,6 +516,15 @@ Write-JsonFile (Join-Path $DataDir 'lot.json') $lot
 Write-JsonFile (Join-Path $DataDir 'handbook.json') $handbook
 Write-JsonFile (Join-Path $DataDir 'handbook-read.json') $handbookRead
 Write-JsonFile (Join-Path $DataDir 'trips.json') $trips
+# one request for time off waiting for dispatch, two weeks out
+$timeOff = @(
+    [ordered]@{
+        id = 'TO-5E6F7A'; kind = 'timeoff'; username = 'mrivera'; from = $Today.AddDays(14).ToString('yyyy-MM-dd'); to = $Today.AddDays(16).ToString('yyyy-MM-dd')
+        part = ''; reason = 'Vacation'; note = ''; status = 'waiting'; at = Get-SeedStamp 1 '16:10'; by = ''; decidedAt = ''; decidedBy = ''; reply = ''
+        cancelledAt = ''; cancelledBy = ''; fills = @()
+    }
+)
+Write-JsonFile (Join-Path $DataDir 'timeoff.json') $timeOff
 Write-JsonFile (Join-Path $DataDir 'students.json') $students
 Write-JsonFile (Join-Path $DataDir 'ridermarks.json') $riderMarks
 Write-JsonFile (Join-Path $DataDir 'workorders.json') $workOrders

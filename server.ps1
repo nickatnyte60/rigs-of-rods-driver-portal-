@@ -72,6 +72,10 @@ $MaxTripRiders  = 2000       # the most passengers one trip can have
 # The school buses board: which buses go to which school (see "school buses board" below).
 $SchoolBusesFile = Join-Path $DataDir 'schoolbuses.json'
 $MaxBoardSchools = 20
+# Time off requests and call-outs (see "time off and call-outs" below).
+$TimeOffFile     = Join-Path $DataDir 'timeoff.json'
+$MaxTimeOffDays  = 60        # the longest one request can be
+$CallOutDays     = 7         # how many days ahead still counts as calling out
 # The bus lot: which bus parks in which spot (see "bus lot" below).
 $LotFile         = Join-Path $DataDir 'lot.json'
 $MaxLotRows      = 20
@@ -1391,6 +1395,12 @@ function Get-TripConflicts($Trip, [string]$Username, $Ctx, [string]$Bus) {
             [void]$out.Add([ordered]@{ kind = 'route'; name = [string]$r.name; from = [string]$r.reportTime; to = [string]$r.endTime })
         }
     }
+    if (-not $Bus) {
+        if ($null -eq $Ctx.TimeOff) { $Ctx.TimeOff = @(Read-JsonList $TimeOffFile | ForEach-Object { $_ }) }
+        foreach ($o in $Ctx.TimeOff) {
+            if ($o.username -eq $Username -and (Test-OffTrip $o $Trip)) { [void]$out.Add([ordered]@{ kind = 'off'; name = 'time off'; from = ''; to = '' }); break }
+        }
+    }
     foreach ($t in $Ctx.All) {
         if ($t.id -eq $Trip.id -or $t.status -eq 'cancelled' -or [string]$t.date -ne $day) { continue }
         if ($Bus) { if ((Get-Strings $t.buses) -notcontains $Bus) { continue } }
@@ -1411,7 +1421,7 @@ function New-TripContext($All) {
         $names[[string]$u.username] = [string]$u.name
         if ((Get-Role $u) -eq 'driver') { $isDriver[[string]$u.username] = $true }
     }
-    return @{ Names = $names; IsDriver = $isDriver; All = $All; DayRuns = @{}; Fleet = $null }
+    return @{ Names = $names; IsDriver = $isDriver; All = $All; DayRuns = @{}; Fleet = $null; TimeOff = $null }
 }
 
 # One bus as dispatch sees it for a trip: is it in service, and what else it has on at the time.
@@ -1824,6 +1834,462 @@ function Save-SchoolBoard($Body, $Admin) {
     return Get-SchoolBoard
 }
 
+# ---------------------------------------------------------------- time off and call-outs
+
+# Drivers ask for days off ahead of time, and dispatch approves or declines. A call-out is short
+# notice ("I can't drive tomorrow"): it counts at once, with nothing to approve. Either way the
+# runs left without a driver are listed for dispatch to give to someone else, which is a change for
+# that day only (see Set-DayChange); the route keeps its usual driver.
+#
+# timeoff.json: [{ id, kind: timeoff|callout, username, from, to, part, reason, note,
+#   status: waiting|approved|declined|cancelled, at, by, decidedAt, decidedBy, reply,
+#   cancelledAt, cancelledBy, fills: [{ run, to }] }]
+# part is AM or PM for half a day, or empty for all of it. by is who in dispatch put it in, or
+# empty when the driver did. fills are the runs given to someone else from the Time off page, so
+# they can go back if it is cancelled.
+
+function Get-StampText($Value) {
+    if ($Value -is [datetime]) { return Get-Stamp $Value }
+    return [string]$Value
+}
+
+# Is this person off for a run on this day? $Run is AM, PM or empty (neither).
+function Test-Off($Rec, [string]$Day, [string]$Run) {
+    if ($Rec.status -ne 'approved' -or $Day -lt [string]$Rec.from -or $Day -gt [string]$Rec.to) { return $false }
+    return (-not $Rec.part -or [string]$Rec.part -eq $Run)
+}
+
+# The same for a trip, by its times: a morning off counts against a trip that starts before noon.
+function Test-OffTrip($Rec, $Trip) {
+    $day = [string]$Trip.date
+    if ($Rec.status -ne 'approved' -or $day -lt [string]$Rec.from -or $day -gt [string]$Rec.to) { return $false }
+    if (-not $Rec.part) { return $true }
+    $w = Get-TripWindow $Trip
+    if ($Rec.part -eq 'AM') { return ($null -eq $w.From -or $w.From -lt 720) }
+    return ($w.To -gt 720)
+}
+
+# Minutes a run keeps its driver busy: report time to finish time (two hours when that isn't set).
+function Get-RunWindow($Run) {
+    $a = ConvertTo-Minutes ([string]$Run.reportTime)
+    if ($null -eq $a) { $a = ConvertTo-Minutes ([string]$Run.departTime) }
+    if ($null -eq $a) { $a = 0 }
+    $b = ConvertTo-Minutes ([string]$Run.endTime)
+    if ($null -eq $b) { $b = $a + 120 }
+    return @{ From = $a; To = $b }
+}
+
+# Everything the time off pages need, read once: the records (only people who are still drivers),
+# every run on the days they touch from today to $Until, and who drives which trip. The runs here
+# are small copies, filed by driver, because a long vacation in a big fleet is thousands of them.
+# With $Only it reads just that driver's days and runs (theirs, or theirs with a sub on them).
+function New-OffContext([string]$Until, [string]$Only) {
+    $now = Get-Date
+    $today = $now.ToString('yyyy-MM-dd')
+    $ctx = @{ Today = $today; Now = $now.Hour * 60 + $now.Minute; Names = @{}; Drivers = @(); All = @(); OffOf = @{}; RunsOf = @{}; Busy = @{}; Trips = @() }
+    foreach ($u in (Read-JsonList $UsersFile)) {
+        if ((Get-Role $u) -eq 'driver') { $ctx.Names[[string]$u.username] = [string]$u.name }
+    }
+    $ctx.Drivers = @($ctx.Names.Keys | Sort-Object { $ctx.Names[$_] })
+    $ctx.All = @((Read-JsonList $TimeOffFile) | Where-Object { $ctx.Names.ContainsKey([string]$_.username) })
+
+    foreach ($r in $ctx.All) {
+        if ($r.status -ne 'approved') { continue }
+        $u = [string]$r.username
+        if (-not $ctx.OffOf.ContainsKey($u)) { $ctx.OffOf[$u] = New-Object System.Collections.ArrayList }
+        if ($r.kind -eq 'callout') { $ctx.OffOf[$u].Insert(0, $r) } else { [void]$ctx.OffOf[$u].Add($r) }   # a call-out counts first
+    }
+
+    # the stretches of days that matter, joined up where they touch, so no day is read twice
+    $live = @($ctx.All | Where-Object { $_.status -in 'waiting', 'approved' -and [string]$_.to -ge $today -and (-not $Until -or [string]$_.from -le $Until) -and (-not $Only -or $_.username -eq $Only) } | Sort-Object { [string]$_.from })
+    $spans = New-Object System.Collections.ArrayList
+    foreach ($r in $live) {
+        $from = [string]$r.from
+        if ($from -lt $today) { $from = $today }
+        $to = [string]$r.to
+        if ($Until -and $to -gt $Until) { $to = $Until }
+        if ($spans.Count -and $from -le $spans[$spans.Count - 1].To) {
+            if ($to -gt $spans[$spans.Count - 1].To) { $spans[$spans.Count - 1].To = $to }
+        } else { [void]$spans.Add(@{ From = $from; To = $to }) }
+    }
+    $changes = @{}
+    foreach ($c in (Read-JsonList $DayChangesFile)) { $changes['{0}|{1}' -f $c.routeId, $c.date] = $c }
+    $plans = @(foreach ($p in @((Read-JsonList $RoutesFile) | Sort-Object reportTime, name)) {
+        $w = Get-RunWindow $p
+        @{ id = [string]$p.id; username = [string]$p.username; From = $w.From; To = $w.To; Info = @{ name = [string]$p.name; run = [string]$p.run; reportTime = [string]$p.reportTime
+            endTime = [string]$p.endTime; school = [string]$p.school }; vehicle = [string]$p.vehicle
+            Slot = @{ From = $w.From; To = $w.To; Name = [string]$p.name } }
+    })
+    # whose runs matter: anyone off or asking to be. For everyone else it's enough to know when they're busy.
+    $want = @{}
+    foreach ($r in $live) { $want[[string]$r.username] = $true }
+    foreach ($s in $spans) {
+        foreach ($day in (Get-SchoolDays $s.From $s.To)) {
+            $dayNo = $day -replace '-', ''
+            foreach ($p in $plans) {
+                $change = $changes[$p.id + '|' + $day]
+                $who = $p.username
+                $bus = $p.vehicle
+                if ($change) {
+                    if ($change.username) { $who = [string]$change.username }
+                    if ($change.vehicle) { $bus = [string]$change.vehicle }
+                }
+                if (-not $Only) {
+                    # what keeps each driver busy, by day: "2026-12-24|tcole" -> [{ From, To, Name }]
+                    $key = $day + '|' + $who
+                    $has = $ctx.Busy[$key]
+                    if ($null -eq $has) { $has = New-Object System.Collections.ArrayList; $ctx.Busy[$key] = $has }
+                    [void]$has.Add($p.Slot)
+                }
+                if (-not $want.ContainsKey($who) -and -not $want.ContainsKey($p.username)) { continue }
+                $run = @{ id = $p.id + '-' + $dayNo; date = $day; username = $who; usual = $p.username; vehicle = $bus; From = $p.From; To = $p.To; run = $p.Info.run; Info = $p.Info }
+                if (-not $ctx.RunsOf.ContainsKey($who)) { $ctx.RunsOf[$who] = New-Object System.Collections.ArrayList }
+                [void]$ctx.RunsOf[$who].Add($run)
+                if ($who -ne $p.username) {
+                    if (-not $ctx.RunsOf.ContainsKey($p.username)) { $ctx.RunsOf[$p.username] = New-Object System.Collections.ArrayList }
+                    [void]$ctx.RunsOf[$p.username].Add($run)
+                }
+            }
+        }
+    }
+    $trips = New-Object System.Collections.ArrayList
+    foreach ($t in (Read-JsonList $TripsFile)) {
+        if ($t.status -eq 'cancelled' -or [string]$t.date -lt $today) { continue }
+        $n = 0
+        foreach ($s in (ConvertTo-List $t.signups)) {
+            $u = [string]$s.username
+            if (-not $ctx.Names.ContainsKey($u)) { continue }
+            $n++
+            if ($n -gt [int]$t.drivers) { break }   # the rest are on standby
+            [void]$trips.Add(@{ Trip = $t; Username = $u })
+            $key = '{0}|{1}' -f $t.date, $u
+            if (-not $ctx.Busy.ContainsKey($key)) { $ctx.Busy[$key] = New-Object System.Collections.ArrayList }
+            $w = Get-TripWindow $t
+            if ($null -ne $w.From) { [void]$ctx.Busy[$key].Add(@{ From = $w.From; To = $w.To; Name = "the $($t.title) trip" }) }
+        }
+    }
+    $ctx.Trips = $trips
+    return $ctx
+}
+
+# The record that has someone off for a run on a day, or $null. A call-out counts first.
+function Find-Off($Ctx, [string]$Username, [string]$Day, [string]$Run) {
+    if (-not $Ctx.OffOf.ContainsKey($Username)) { return $null }
+    foreach ($r in $Ctx.OffOf[$Username]) { if (Test-Off $r $Day $Run) { return $r } }
+    return $null
+}
+
+# A run that has already finished today has nothing left to fill.
+function Test-RunOver($Ctx, $Run) {
+    return ($Run.date -eq $Ctx.Today -and $Run.To -le $Ctx.Now)
+}
+
+# One person's runs (theirs, or theirs with a sub on them) on the days of a record.
+function Get-RunsOf($Ctx, [string]$Username, [string]$From, [string]$To) {
+    $list = New-Object System.Collections.ArrayList
+    if ($Ctx.RunsOf.ContainsKey($Username)) {
+        foreach ($r in $Ctx.RunsOf[$Username]) {
+            $d = $r.date
+            if ([string]::CompareOrdinal($d, $From) -ge 0 -and [string]::CompareOrdinal($d, $To) -le 0) { [void]$list.Add($r) }
+        }
+    }
+    return ,$list
+}
+
+function Get-OffRunInfo($Run) {
+    return [ordered]@{ id = $Run.id; name = $Run.Info.name; date = $Run.date; run = $Run.run; reportTime = $Run.Info.reportTime
+        endTime = $Run.Info.endTime; vehicle = $Run.vehicle; school = $Run.Info.school }
+}
+
+function Get-TimeOffInfo($Rec, $Ctx) {
+    $out = [ordered]@{}
+    foreach ($k in 'id', 'kind', 'username', 'from', 'to', 'part', 'reason', 'note', 'status', 'by', 'decidedBy', 'reply', 'cancelledBy') { $out[$k] = [string]$Rec.$k }
+    foreach ($k in 'at', 'decidedAt', 'cancelledAt') { $out[$k] = Get-StampText $Rec.$k }
+    $out.name = $Ctx.Names[[string]$Rec.username]
+    return $out
+}
+
+# What one approved record leaves behind: open (runs with no driver), covered (runs someone else has)
+# and trips they were driving. A run is open when whoever has it now is off, so a sub who calls out
+# puts it back on the list under their own name.
+function Get-OffWork($Rec, $Ctx) {
+    $open = New-Object System.Collections.ArrayList
+    $covered = New-Object System.Collections.ArrayList
+    $trips = New-Object System.Collections.ArrayList
+    foreach ($r in (Get-RunsOf $Ctx ([string]$Rec.username) ([string]$Rec.from) ([string]$Rec.to))) {
+        $mine = $r.username -eq $Rec.username
+        if (-not (Test-Off $Rec $r.date $r.run) -or (Test-RunOver $Ctx $r)) { continue }
+        if ($mine) {
+            $first = Find-Off $Ctx $r.username $r.date $r.run
+            if ($first.id -eq $Rec.id) { [void]$open.Add($r) }   # two records for one day: list the run once
+        } elseif (-not (Find-Off $Ctx $r.username $r.date $r.run)) {
+            [void]$covered.Add($r)
+        }
+    }
+    foreach ($t in $Ctx.Trips) {
+        if ($t.Username -eq $Rec.username -and (Test-OffTrip $Rec $t.Trip)) {
+            [void]$trips.Add([ordered]@{ id = [string]$t.Trip.id; title = [string]$t.Trip.title; date = [string]$t.Trip.date; departTime = [string]$t.Trip.departTime })
+        }
+    }
+    return @{ Open = $open; Covered = $covered; Trips = $trips }
+}
+
+# Who could take a run: free, or busy with something else at the time. Anyone off is left out.
+# This runs for every driver on every open run, so it only calls out to Find-Off for the few who
+# have any time off, and the answer is kept for other runs at the same time that day. The lists go
+# to the page as one string each, a driver to a line: writing them out as lists was most of the work.
+function Get-OffChoices($Run, $Ctx) {
+    $key = '{0}|{1}|{2}|{3}' -f $Run.date, $Run.run, $Run.From, $Run.To
+    if (-not $Ctx.Choices) { $Ctx.Choices = @{} }
+    if ($Ctx.Choices.ContainsKey($key)) { return $Ctx.Choices[$key] }
+    $free = New-Object System.Collections.ArrayList
+    $busy = New-Object System.Collections.ArrayList
+    $day = $Run.date + '|'
+    foreach ($u in $Ctx.Drivers) {
+        if ($Ctx.OffOf.ContainsKey($u) -and (Find-Off $Ctx $u $Run.date $Run.run)) { continue }
+        $with = ''
+        $has = $Ctx.Busy[$day + $u]
+        if ($has) { foreach ($b in $has) { if ($b.From -lt $Run.To -and $b.To -gt $Run.From) { $with = $b.Name; break } } }
+        if ($with) { [void]$busy.Add($u + "`t" + $with) } else { [void]$free.Add($u) }
+    }
+    $Ctx.Choices[$key] = @{ Free = ($free -join "`n"); Busy = ($busy -join "`n") }
+    return $Ctx.Choices[$key]
+}
+
+# GET /api/admin/timeoff: requests waiting, everyone off from today on with the runs they leave,
+# and what was decided or is over from the last 60 days.
+function Get-AdminTimeOff {
+    $ctx = New-OffContext ''
+    $since = (Get-Date).Date.AddDays(-60).ToString('yyyy-MM-dd')
+    $waiting = New-Object System.Collections.ArrayList
+    $off = New-Object System.Collections.ArrayList
+    $past = New-Object System.Collections.ArrayList
+    foreach ($r in @($ctx.All | Sort-Object { [string]$_.from }, { Get-StampText $_.at })) {
+        $info = Get-TimeOffInfo $r $ctx
+        if ($r.status -eq 'waiting' -and [string]$r.to -ge $ctx.Today) {
+            # as if it were approved: what would be left to fill, and who else is off then
+            $asIf = [pscustomobject]@{ status = 'approved'; username = $r.username; from = [string]$r.from; to = [string]$r.to; part = [string]$r.part }
+            $info.runs = @(foreach ($x in (Get-RunsOf $ctx ([string]$r.username) ([string]$r.from) ([string]$r.to))) { if ($x.username -eq $r.username -and (Test-Off $asIf $x.date $x.run) -and -not (Test-RunOver $ctx $x)) { Get-OffRunInfo $x } })
+            $info.trips = @(foreach ($t in $ctx.Trips) { if ($t.Username -eq $r.username -and (Test-OffTrip $asIf $t.Trip)) { [string]$t.Trip.title } })
+            $info.alsoOff = @(foreach ($o in $ctx.All) {
+                if ($o.status -eq 'approved' -and $o.username -ne $r.username -and [string]$o.from -le [string]$r.to -and [string]$o.to -ge [string]$r.from) {
+                    [ordered]@{ name = $ctx.Names[[string]$o.username]; from = [string]$o.from; to = [string]$o.to; part = [string]$o.part }
+                }
+            })
+            [void]$waiting.Add($info)
+        } elseif ($r.status -eq 'approved' -and [string]$r.to -ge $ctx.Today) {
+            $work = Get-OffWork $r $ctx
+            $info.open = @(foreach ($x in $work.Open) {
+                $i = Get-OffRunInfo $x
+                $c = Get-OffChoices $x $ctx
+                $i.free = $c.Free
+                $i.busy = $c.Busy
+                $i
+            })
+            $info.covered = @(foreach ($x in $work.Covered) { $i = Get-OffRunInfo $x; $i.driver = $ctx.Names[$x.username]; $i })
+            $info.trips = @($work.Trips)
+            [void]$off.Add($info)
+        } elseif ([string]$r.to -ge $since) { [void]$past.Add($info) }
+    }
+    $past.Reverse()
+    $drivers = @(foreach ($u in $ctx.Drivers) { [ordered]@{ username = $u; name = $ctx.Names[$u] } })
+    return [ordered]@{ waiting = @($waiting); off = @($off); past = @($past); drivers = $drivers }
+}
+
+# GET /api/admin/timeoff/count: the short version, asked for every minute while dispatch has the
+# portal open: runs with no driver in the next two weeks, requests waiting, and the newest call-out.
+function Get-TimeOffCount {
+    $ctx = New-OffContext (Get-Date).Date.AddDays(14).ToString('yyyy-MM-dd')
+    $open = @(foreach ($u in $ctx.OffOf.Keys) {
+        foreach ($x in (Get-RunsOf $ctx $u $ctx.Today '9999-12-31')) {
+            if ($x.username -ne $u -or (Test-RunOver $ctx $x)) { continue }
+            $r = Find-Off $ctx $u $x.date $x.run
+            if ($r) { [ordered]@{ name = $x.Info.name; date = $x.date; reportTime = $x.Info.reportTime; driver = $ctx.Names[$u]; kind = [string]$r.kind } }
+        }
+    })
+    $open = @($open | Sort-Object { $_.date }, { $_.reportTime }, { $_.name })
+    $latest = $null
+    foreach ($r in $ctx.All) {
+        if ($r.kind -ne 'callout' -or $r.status -ne 'approved' -or $r.by -or [string]$r.to -lt $ctx.Today) { continue }
+        $at = Get-StampText $r.at
+        if (-not $latest -or $at -gt $latest.at) { $latest = [ordered]@{ id = [string]$r.id; name = $ctx.Names[[string]$r.username]; date = [string]$r.from; at = $at } }
+    }
+    $waiting = @($ctx.All | Where-Object { $_.status -eq 'waiting' -and [string]$_.to -ge $ctx.Today })
+    return [ordered]@{ open = $open; waiting = $waiting.Count; latest = $latest }
+}
+
+# Who is off on one day, for the day's roster: { username, kind, part }.
+function Get-OffOnDay([string]$Day) {
+    return @(foreach ($r in (Read-JsonList $TimeOffFile)) {
+        if ($r.status -eq 'approved' -and $Day -ge [string]$r.from -and $Day -le [string]$r.to) {
+            [ordered]@{ username = [string]$r.username; kind = [string]$r.kind; part = [string]$r.part }
+        }
+    })
+}
+
+# GET /api/timeoff: a driver's own requests and call-outs, and the days they can call out for.
+function Get-DriverTimeOff($User) {
+    $me = [string]$User.username
+    $ctx = New-OffContext '' $me
+    $since = (Get-Date).Date.AddDays(-60).ToString('yyyy-MM-dd')
+    $mine = @(foreach ($r in @($ctx.All | Where-Object { $_.username -eq $me -and [string]$_.to -ge $since } | Sort-Object { [string]$_.from } -Descending)) {
+        $info = Get-TimeOffInfo $r $ctx
+        $info.runs = @()
+        $info.canCancel = ($r.status -eq 'waiting' -and [string]$r.to -ge $ctx.Today)
+        if ($r.status -eq 'approved' -and [string]$r.to -ge $ctx.Today) {
+            $work = Get-OffWork $r $ctx
+            $list = @(foreach ($x in $work.Open) { [ordered]@{ name = $x.Info.name; date = $x.date; driver = '' } }) +
+                @(foreach ($x in $work.Covered) { [ordered]@{ name = $x.Info.name; date = $x.date; driver = $ctx.Names[$x.username] } })
+            $info.runs = @($list | Sort-Object { $_.date }, { $_.name })
+            $info.canCancel = ($work.Covered.Count -eq 0)   # once someone else has a run, dispatch sorts it out
+        }
+        $info
+    })
+    # the next few school days, and any day this week with a trip of theirs
+    $end = (Get-Date).Date.AddDays($CallOutDays)
+    $school = @(Get-SchoolDays $ctx.Today $end.ToString('yyyy-MM-dd') | ForEach-Object { $_ })
+    $runs = Get-Runs $ctx.Today $end.ToString('yyyy-MM-dd') $me
+    $dates = @(@($school) + @($ctx.Trips | Where-Object { $_.Username -eq $me -and [string]$_.Trip.date -le $end.ToString('yyyy-MM-dd') } | ForEach-Object { [string]$_.Trip.date }) | Sort-Object -Unique)
+    $days = @(foreach ($d in $dates) {
+        $left = @(foreach ($x in $runs) { if ($x.date -eq $d -and -not ($d -eq $ctx.Today -and (Get-RunWindow $x).To -le $ctx.Now)) { $x } })
+        $phone = ''
+        foreach ($x in $left) { if (-not $phone -and $x.dispatcher) { $phone = [string]$x.dispatcher.phone } }
+        $isOff = @($ctx.All | Where-Object { $_.username -eq $me -and $_.status -eq 'approved' -and $d -ge [string]$_.from -and $d -le [string]$_.to })
+        [ordered]@{
+            date = $d; phone = $phone
+            runs = @(foreach ($x in $left) { [ordered]@{ name = [string]$x.name; run = [string]$x.run; reportTime = [string]$x.reportTime; endTime = [string]$x.endTime; vehicle = [string]$x.vehicle } })
+            trips = @(foreach ($t in $ctx.Trips) { if ($t.Username -eq $me -and [string]$t.Trip.date -eq $d) { [string]$t.Trip.title } })
+            off = @(foreach ($o in $isOff) { [string]$o.part })
+        }
+    })
+    return [ordered]@{ mine = $mine; days = $days }
+}
+
+# Puts in a request or a call-out. $Admin is who in dispatch is doing it for a driver, or $null when
+# the driver does it. Only a driver's own request waits to be approved.
+function New-TimeOff($Body, $Driver, [string]$Kind, $Admin) {
+    $me = [string]$Driver.username
+    $today = (Get-Date).Date
+    $from = Get-CleanText $Body.from 10
+    $to = Get-CleanText $Body.to 10
+    if (-not $to) { $to = $from }
+    $first = ConvertTo-Day $from
+    $last = ConvertTo-Day $to
+    if (-not $first) { Stop-Request 400 'Pick the first day off.' }
+    if (-not $last) { Stop-Request 400 'Pick the last day off.' }
+    if ($last -lt $first) { Stop-Request 400 'The last day is before the first.' }
+    if ($first -lt $today) { Stop-Request 400 'That day has already passed.' }
+    if (($last - $first).TotalDays -ge $MaxTimeOffDays) { Stop-Request 400 "One request can cover at most $MaxTimeOffDays days." }
+    if (($last - $today).TotalDays -gt $MaxSpanDays) { Stop-Request 400 "Time off can be asked for at most $MaxSpanDays days ahead." }
+    if ($Kind -eq 'callout' -and -not $Admin -and ($last - $today).TotalDays -gt $CallOutDays) { Stop-Request 400 'That is too far off to call out. Ask for time off instead.' }
+    $part = (Get-CleanText $Body.part 2).ToUpperInvariant()
+    if ($part -and $part -notin 'AM', 'PM') { Stop-Request 400 'Pick the whole day, the morning or the afternoon.' }
+    $reason = Get-CleanText $Body.reason 40
+    if (-not $reason) { Stop-Request 400 'Pick a reason.' }
+
+    $all = Read-JsonList $TimeOffFile
+    foreach ($r in $all) {
+        if ($r.username -ne $me -or $r.status -notin 'waiting', 'approved') { continue }
+        if ([string]$r.from -gt $to -or [string]$r.to -lt $from) { continue }
+        if ($r.part -and $part -and [string]$r.part -ne $part) { continue }   # one is the morning, the other the afternoon
+        # calling out for a day still waiting on an answer, or for the rest of a half day off
+        if ($Kind -eq 'callout' -and ($r.status -eq 'waiting' -or ($r.part -and -not $part))) { continue }
+        $what = 'already off then'
+        if ($r.status -eq 'waiting') { $what = 'already waiting on a request for some of those days' }
+        if ($Admin) { Stop-Request 409 "$($Driver.name) is $what." }
+        Stop-Request 409 "You're $what."
+    }
+    $taken = @{}
+    foreach ($r in $all) { $taken[[string]$r.id] = $true }
+    do { $id = 'TO-' + (-join ((New-RandomBytes 3) | ForEach-Object { $_.ToString('X2') })) } while ($taken.ContainsKey($id))
+    $by = ''
+    if ($Admin) { $by = [string]$Admin.name }
+    $status = 'waiting'
+    if ($Admin -or $Kind -eq 'callout') { $status = 'approved' }
+    [void]$all.Add([ordered]@{
+        id = $id; kind = $Kind; username = $me; from = $from; to = $to; part = $part; reason = $reason; note = Get-CleanText $Body.note 300
+        status = $status; at = Get-Stamp; by = $by; decidedAt = ''; decidedBy = ''; reply = ''; cancelledAt = ''; cancelledBy = ''; fills = @()
+    })
+    Write-JsonFile $TimeOffFile $all
+    return $id
+}
+
+function Find-TimeOff($All, [string]$Id) {
+    foreach ($r in $All) { if ($r.id -eq $Id) { return $r } }
+    Stop-Request 404 'That request is gone.'
+}
+
+# Dispatch answers a request: { status: approved|declined, reply }.
+function Set-TimeOffAnswer([string]$Id, $Body, $Admin) {
+    $all = Read-JsonList $TimeOffFile
+    $r = Find-TimeOff $all $Id
+    if ($r.status -ne 'waiting') { Stop-Request 409 "That request was already $($r.status)." }
+    $status = Get-CleanText $Body.status 10
+    if ($status -notin 'approved', 'declined') { Stop-Request 400 'Approve or decline it.' }
+    Set-Prop $r 'status' $status
+    Set-Prop $r 'reply' (Get-CleanText $Body.reply 300)
+    Set-Prop $r 'decidedAt' (Get-Stamp)
+    Set-Prop $r 'decidedBy' ([string]$Admin.name)
+    Write-JsonFile $TimeOffFile $all
+}
+
+# Takes back a request or a call-out. A driver can until someone else has one of its runs. When
+# dispatch does it, the runs filled from the Time off page go back to the driver.
+function Stop-TimeOff([string]$Id, $User, [bool]$IsAdmin) {
+    $all = Read-JsonList $TimeOffFile
+    $r = Find-TimeOff $all $Id
+    if (-not $IsAdmin -and $r.username -ne $User.username) { Stop-Request 404 'That request is gone.' }
+    if ($r.status -notin 'waiting', 'approved') { Stop-Request 409 "That request was already $($r.status)." }
+    $today = (Get-Date).ToString('yyyy-MM-dd')
+    if ([string]$r.to -lt $today) { Stop-Request 409 'Those days are over.' }
+    if (-not $IsAdmin -and $r.status -eq 'approved') {
+        if ((Get-OffWork $r (New-OffContext ([string]$r.to) ([string]$r.username))).Covered.Count) { Stop-Request 409 'Dispatch has already given your run to someone else. Call them to change it.' }
+    }
+    $back = 0
+    if ($IsAdmin) {
+        foreach ($f in (ConvertTo-List $r.fills)) {
+            $run = Get-RunById ([string]$f.run)
+            # only if it is still with the driver it was given to, and was this driver's to begin with
+            if (-not $run -or $run.date -lt $today -or $run.username -ne [string]$f.to -or $run.usual.username -ne $r.username) { continue }
+            [void](Set-DayChange ([string]$f.run) ([pscustomobject]@{ username = '' }) $User)
+            $back++
+        }
+    }
+    Set-Prop $r 'status' 'cancelled'
+    Set-Prop $r 'cancelledAt' (Get-Stamp)
+    Set-Prop $r 'cancelledBy' ([string]$User.name)
+    Write-JsonFile $TimeOffFile $all
+    return $back
+}
+
+# Gives runs to a driver, for their day only: { runs: [run ids], username }.
+function Set-TimeOffFill($Body, $Admin) {
+    $username = (Get-CleanText $Body.username 32).ToLowerInvariant()
+    $driver = Find-User $username
+    if (-not $driver -or (Get-Role $driver) -ne 'driver') { Stop-Request 400 'Pick a driver.' }
+    $ids = Get-Strings $Body.runs
+    if (-not $ids.Count -or $ids.Count -gt 200) { Stop-Request 400 'Pick the runs to fill.' }
+    $all = Read-JsonList $TimeOffFile
+    $runs = New-Object System.Collections.ArrayList
+    foreach ($id in $ids) {
+        $run = Get-RunById $id
+        if (-not $run) { Stop-Request 404 'One of those runs is gone. Reload the page.' }
+        foreach ($r in $all) {
+            if ($r.username -eq $username -and (Test-Off $r $run.date $run.run)) { Stop-Request 409 "$($driver.name) is off then too." }
+        }
+        [void]$runs.Add($run)
+    }
+    foreach ($run in $runs) {
+        [void](Set-DayChange ([string]$run.id) ([pscustomobject]@{ username = $username }) $Admin)
+        foreach ($r in $all) {
+            if ($r.username -ne $run.usual.username -or -not (Test-Off $r $run.date $run.run)) { continue }
+            $fills = @(foreach ($f in (ConvertTo-List $r.fills)) { if ($f -and $f.run -ne $run.id) { $f } })
+            Set-Prop $r 'fills' @($fills + [pscustomobject]@{ run = [string]$run.id; to = $username })
+        }
+    }
+    Write-JsonFile $TimeOffFile $all
+}
+
 # ---------------------------------------------------------------- bus lot
 
 # Which bus parks in which spot. The lot is rows of numbered spots: first is what a row's first
@@ -2183,6 +2649,45 @@ function Invoke-AdminApi($Req, $Res, $Admin, [string]$Method, [string]$Path) {
         # the school buses board: PUT saves it all (everyone reads it at /api/schoolbuses)
         Assert-Method $Method 'PUT'
         Send-Json $Res 200 (Save-SchoolBoard (Read-JsonBody $Req) $Admin); return
+    }
+    if ($Path -eq '/api/admin/timeoff') {
+        # time off and call-outs: GET everything, POST puts one in for a driver who phoned
+        if ($Method -eq 'POST') {
+            $body = Read-JsonBody $Req
+            $driver = Find-User ((Get-CleanText $body.username 32).ToLowerInvariant())
+            if (-not $driver -or (Get-Role $driver) -ne 'driver') { Stop-Request 400 'Pick a driver.' }
+            $kind = 'timeoff'
+            if ($body.kind -eq 'callout') { $kind = 'callout' }
+            [void](New-TimeOff $body $driver $kind $Admin)
+            Send-Json $Res 201 (Get-AdminTimeOff); return
+        }
+        Assert-Method $Method 'GET'
+        Send-Json $Res 200 (Get-AdminTimeOff); return
+    }
+    if ($Path -eq '/api/admin/timeoff/count') {
+        Assert-Method $Method 'GET'
+        Send-Json $Res 200 (Get-TimeOffCount); return
+    }
+    if ($Path -eq '/api/admin/timeoff/day') {
+        # ?day= who is off that day
+        Assert-Method $Method 'GET'
+        $list = @(Get-OffOnDay (Get-CleanText $Req.QueryString['day'] 10))
+        Send-Json $Res 200 $list; return
+    }
+    if ($Path -eq '/api/admin/timeoff/fill') {
+        Assert-Method $Method 'POST'
+        Set-TimeOffFill (Read-JsonBody $Req) $Admin
+        Send-Json $Res 200 (Get-AdminTimeOff); return
+    }
+    if ($Path -match '^/api/admin/timeoff/(TO-[0-9A-F]{6})$') {
+        # PUT { status, reply } answers a request; DELETE cancels it and gives its runs back
+        $id = $Matches[1]
+        if ($Method -eq 'PUT') { Set-TimeOffAnswer $id (Read-JsonBody $Req) $Admin; Send-Json $Res 200 (Get-AdminTimeOff); return }
+        Assert-Method $Method 'DELETE'
+        $back = Stop-TimeOff $id $Admin $true
+        $out = Get-AdminTimeOff
+        $out.givenBack = $back
+        Send-Json $Res 200 $out; return
     }
     if ($Path -eq '/api/admin/lot') {
         # the bus lot: PUT saves it all (everyone reads it at /api/lot)
@@ -2808,6 +3313,26 @@ function Invoke-Api($Req, $Res) {
         # which buses go to which school, for everyone
         Assert-Method $method 'GET'
         Send-Json $Res 200 (Get-SchoolBoard); return
+    }
+    if ($path -in '/api/timeoff', '/api/callout') {
+        # a driver's own time off: GET it, POST asks for days off (or calls out, at /api/callout)
+        if ((Get-Role $user) -ne 'driver') { Stop-Request 403 'Only drivers ask for time off here.' }
+        if ($method -eq 'POST') {
+            $kind = 'timeoff'
+            if ($path -eq '/api/callout') { $kind = 'callout' }
+            [void](New-TimeOff (Read-JsonBody $Req) $user $kind $null)
+            Send-Json $Res 201 (Get-DriverTimeOff $user); return
+        }
+        Assert-Method $method 'GET'
+        Send-Json $Res 200 (Get-DriverTimeOff $user); return
+    }
+    if ($path -match '^/api/timeoff/(TO-[0-9A-F]{6})$') {
+        # DELETE takes back a request or a call-out
+        $id = $Matches[1]
+        if ((Get-Role $user) -ne 'driver') { Stop-Request 403 'Only drivers ask for time off here.' }
+        Assert-Method $method 'DELETE'
+        [void](Stop-TimeOff $id $user $false)
+        Send-Json $Res 200 (Get-DriverTimeOff $user); return
     }
     if ($path -eq '/api/lot') {
         # which bus parks in which spot, for everyone
